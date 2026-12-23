@@ -1,8 +1,8 @@
 {
   "name": "@local/chllm-sota",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "private": true,
-  "description": "多模型协作插件的最小占位界面",
+  "description": "DSH 多模型协作插件：Kimi 总指挥、DeepSeek 执行、Kimi 审核、MiniMax 设计与视频，原生工具与千问生图协同",
   "type": "module",
   "exports": {
     ".": "./index.js",

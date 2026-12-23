@@ -1,6 +1,6 @@
 {
   "meta": {
     "title": "多模型协作",
-    "description": "打开后显示左侧导航、右侧信息区域的最小占位界面，页面内容均为填充符。"
+    "description": "开启后让新对话由 Kimi 总指挥按角色调度 DeepSeek 与 MiniMax 子代理，并在页面实时检测模型路由和插件配置。"
   }
 }

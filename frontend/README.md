@@ -1,20 +1,28 @@
-# 多模型协作插件
+# 多模型协作插件 `@local/chllm-sota`
 
-模型娘介绍页面的前端实现，作为当前 DSH 的客户端插件加载。
+这是可直接安装的 DSH 完整插件。`index.js` 是 Host 后端，`client.js` 是模型娘介绍页，`cordis.patch.yml` 声明插件行。
 
-## 打开方式
+## 已实现行为
 
-安装本目录后，在 DSH 左侧导航点击「多模型协作」。
+- 开启插件后，新会话会自动交给 **Kimi K3.1 Pro** 总指挥；已打开的主会话在用户下一次发消息时也会接入。子代理、分叉会话不会被误切换。
+- Kimi 保留 DSH 原有全部工具，并新增 `team_delegate`，可按角色派出独立子会话：
+  `executor` = DeepSeek V4.1 Flash，`reviewer` = Kimi K3.2 Flash，`designer` / `video` = MiniMax。
+- 子代理只收到总指挥写的任务书，不继承父对话；完成后结果送回报文。需要千问生图时由 worker 调用已安装 `dsh-image-gen` 的 `generate_image`、`generate_images`、`edit_image`。
+- 关闭插件会卸载总指挥提示词、`team_delegate`、状态接口并恢复被接管的会话；新会话回到 DSH 默认模型。只需在 DSH Plugins 页面切换一次。
+- 页面右侧“配置检测”已接真实数据：总指挥、执行者、审核、前端设计、视频、千问生图就绪状态；点“重新检测”即时刷新。
 
-## 页面结构
+## 安装和使用
 
-- 左侧导航：简介、Kimi 娘、DeepSeek 娘、MiniMax 娘（角色项带头像，可点击切换）
-- 右侧信息：角色大图、使用的模型、角色介绍（角色口吻）、配置检测
-- 简介页保持占位；模型列表与配置检测为演示数据，未接入后端
+1. 在 DSH **设置 → 模型** 中配置 Kimi API（`moonshotai-cn` 或 `moonshotai`，模型 `kimi-k3.1-pro`）。若账号支持 `kimi-k3.2-flash`，也在该 provider 的模型列表中加上它（内置目录尚未包含）。
+2. 配好 DeepSeek 和 MiniMax 模型路由；MiniMax 对应 `MiniMax-M4`。`dsh-image-gen` 沿用现有千问配置。
+3. 在 DSH **Plugins → Add plugin** 选择本目录 `frontend/`。安装后保持“多模型协作”为开启。
+4. **新建对话**并直接输入总任务。Kimi 会先写计划/任务书，再按角色调用 `team_delegate`；页面左侧“模型娘”可查看各角色配置是否就绪。
+5. 要关闭分工，在 Plugins 页面关闭该插件即可；不需要删除模型配置或改任何代码。
 
-## 素材
+状态接口：`GET /plugins/chllm-sota/status`（仅只读元数据，无 API Key）。角色路由默认会从当前 DSH 模型目录自动发现；特殊 provider 可在插件行的 `config.roles` 中指定 `provider/model/reasoningEffort`。
 
-- 原始素材在 `photo/`，只读，不修改
-- 处理后的图片在 `assets/`（立绘、头像、封面各三张），由 `scripts/make-assets.ps1` 从 `photo/` 裁剪缩放生成
-- `scripts/inline-assets.mjs` 把 `assets/*.jpg` 内联为 data URI 写回 `client.js` 的 ASSETS 块，插件因此不依赖宿主静态资源路由
-- 改了素材后依次执行：`powershell -File scripts/make-assets.ps1`、`node scripts/inline-assets.mjs`
+## 素材与开发
+
+- 原始素材在 `photo/`，只读；`scripts/make-assets.ps1` 生成 `assets/`，`scripts/inline-assets.mjs` 将图片内联到 `client.js` 的 ASSETS 块。
+- Host 后端不依赖额外 npm 包，也不需要构建；通过本地目录 `link:` 安装后，DSH HMR 可热重载修改。
+- 后端逻辑测试位于 [backend/test/plugin.test.mjs](../backend/test/plugin.test.mjs)，技术路线和配置说明见 [backend/README.md](../backend/README.md)。

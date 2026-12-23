@@ -1,6 +1,6 @@
 {
   "meta": {
     "title": "Multi-model collaboration",
-    "description": "Opens a minimal placeholder interface with a left navigation area and a right information area. All page content is placeholder content."
+    "description": "Routes new conversations to a Kimi commander who delegates to DeepSeek and MiniMax worker roles, with live model-route and plugin configuration checks on this page."
   }
 }
