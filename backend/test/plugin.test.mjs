@@ -3,9 +3,11 @@ import assert from 'node:assert/strict'
 
 import {
   DEFAULT_ROLES,
+  INITIALIZE_PATH,
   STATUS_PATH,
   apply,
   buildCommanderPrompt,
+  detectLocalEnvironment,
   discoverCatalog,
   isOrdinaryRootAgent,
   normalizeRoleDefinitions,
@@ -54,12 +56,12 @@ function createFakeAgent(id, baseline) {
   return agent
 }
 
-async function createHost(catalog = CATALOG) {
+async function createHost(catalog = CATALOG, options = {}) {
   const handlers = new Map()
   const cleanup = []
   const agents = []
   const starts = []
-  let route
+  const routes = new Map()
   const ctx = {
     logger: { info() {}, warn() {} },
     llm: {
@@ -86,20 +88,33 @@ async function createHost(catalog = CATALOG) {
       return dispose
     },
     inject: (_names, fn) => fn({
-      effect: (factory) => factory(),
-      webServer: { register: (next) => { route = next; return () => { route = undefined } } },
+      effect: (factory) => {
+        const dispose = factory()
+        if (typeof dispose === 'function') cleanup.push(dispose)
+        return dispose
+      },
+      webServer: {
+        register: (next) => {
+          routes.set(next.path, next)
+          return () => {
+            if (routes.get(next.path) === next) routes.delete(next.path)
+          }
+        },
+      },
     }),
   }
-  await apply(ctx)
+  await apply(ctx, {}, options)
 
   async function emit(name, payload) {
     for (const fn of handlers.get(name) ?? []) await fn(payload)
   }
-  async function status() {
+  async function request(path, method = 'GET') {
+    const route = routes.get(path)
+    if (!route) throw new Error(`missing route ${path}`)
     let body
     let statusCode
     await route.handler(
-      { method: 'GET' },
+      { method },
       {
         writeHead: (code) => { statusCode = code },
         end: (text) => { body = text },
@@ -107,10 +122,25 @@ async function createHost(catalog = CATALOG) {
     )
     return { statusCode, body: JSON.parse(body) }
   }
+  async function status() {
+    return request(STATUS_PATH, 'GET')
+  }
+  async function initialize(method = 'POST') {
+    return request(INITIALIZE_PATH, method)
+  }
   function dispose() {
     for (const fn of cleanup.reverse()) fn()
   }
-  return { ctx, agents, starts, emit, status, dispose, getRoute: () => route }
+  return {
+    ctx,
+    agents,
+    starts,
+    emit,
+    status,
+    initialize,
+    dispose,
+    getRoute: (path = STATUS_PATH) => routes.get(path),
+  }
 }
 
 test('role table maps the requested five roles to the right models', async () => {
@@ -222,6 +252,113 @@ test('status endpoint reports live routes and installed image/video tools', asyn
   assert.deepEqual(body.integrations.imageGen.tools, ['generate_image', 'edit_image'])
   assert.equal(body.integrations.videoTools.available, true)
   assert.equal(host.getRoute().path, STATUS_PATH)
+})
+
+test('initialize endpoint reports local Kimi and MiniMax client installation', async () => {
+  let calls = 0
+  const host = await createHost(CATALOG, {
+    detectLocalEnvironment: async () => {
+      calls += 1
+      return {
+        platform: 'win32',
+        supported: true,
+        clients: {
+          kimi: {
+            installed: true,
+            running: false,
+            installPath: 'C:\\Kimi\\Kimi.exe',
+            version: '3.2.35.60',
+            sources: ['start-menu', 'registry'],
+          },
+          minimax: {
+            installed: false,
+            running: false,
+            installPath: null,
+            version: null,
+            sources: [],
+          },
+        },
+      }
+    },
+  })
+
+  const { statusCode, body } = await host.initialize()
+  assert.equal(statusCode, 200)
+  assert.equal(body.ok, true)
+  assert.equal(body.plugin, '@local/chllm-sota')
+  assert.equal(body.environment.supported, true)
+  assert.equal(body.environment.clients.kimi.installed, true)
+  assert.equal(body.environment.clients.kimi.running, false)
+  assert.equal(body.environment.clients.minimax.installed, false)
+  assert.equal(calls, 1)
+  assert.match(body.updatedAt, /^\d{4}-\d{2}-\d{2}T/)
+  assert.equal(host.getRoute(INITIALIZE_PATH).path, INITIALIZE_PATH)
+})
+
+test('initialize endpoint rejects non-POST requests and reports probe failures', async () => {
+  const host = await createHost(CATALOG, {
+    detectLocalEnvironment: async () => {
+      throw new Error('probe down')
+    },
+  })
+
+  const wrongMethod = await host.initialize('GET')
+  assert.equal(wrongMethod.statusCode, 405)
+  assert.equal(wrongMethod.body.error, 'method-not-allowed')
+
+  const failed = await host.initialize('POST')
+  assert.equal(failed.statusCode, 500)
+  assert.equal(failed.body.ok, false)
+  assert.equal(failed.body.error, 'environment-detection-failed')
+  assert.match(failed.body.message, /probe down/)
+})
+
+test('local environment detection normalizes probe evidence and unsupported platforms', async () => {
+  const windows = await detectLocalEnvironment({
+    platform: 'win32',
+    runWindowsProbe: async () => ({
+      clients: {
+        kimi: {
+          installed: true,
+          running: true,
+          installPath: 'C:\\Kimi\\Kimi.exe',
+          version: '3.2.35.60',
+          sources: ['process', 42],
+        },
+        minimax: {
+          installed: false,
+          running: false,
+          installPath: '',
+          version: '',
+          sources: 'not-an-array',
+        },
+      },
+    }),
+  })
+  assert.equal(windows.supported, true)
+  assert.deepEqual(windows.clients.kimi, {
+    installed: true,
+    running: true,
+    installPath: 'C:\\Kimi\\Kimi.exe',
+    version: '3.2.35.60',
+    sources: ['process'],
+  })
+  assert.deepEqual(windows.clients.minimax, {
+    installed: false,
+    running: false,
+    installPath: null,
+    version: null,
+    sources: [],
+  })
+
+  const unsupported = await detectLocalEnvironment({ platform: 'linux' })
+  assert.equal(unsupported.supported, false)
+  assert.equal(unsupported.clients.kimi.installed, null)
+  assert.equal(unsupported.clients.minimax.installed, null)
+  await assert.rejects(
+    () => detectLocalEnvironment({ platform: 'win32', runWindowsProbe: async () => ({}) }),
+    /格式无效/,
+  )
 })
 
 test('user input in an existing root Session is routed too; disabling restores the previous model', async () => {

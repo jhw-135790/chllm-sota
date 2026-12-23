@@ -1,15 +1,20 @@
+import { execFile } from 'node:child_process'
+import { promisify } from 'node:util'
+
 /**
  * Host half of the multi-model collaboration plugin.
  *
  * The bundle owns both halves: this module wires the DSH runtime (model
  * routing, commander instructions, role-specific delegation, a read-only
- * status endpoint), while client.js renders the plugin's page.
+ * status endpoint, local client detection), while client.js renders the
+ * plugin's page.
  *
  * No imports from DSH are needed here, so the plugin keeps working when it is
  * installed through a local directory link.
  */
 
 export const STATUS_PATH = '/plugins/chllm-sota/status'
+export const INITIALIZE_PATH = '/plugins/chllm-sota/initialize'
 export const PLUGIN_NAME = '@local/chllm-sota'
 export const PLUGIN_VERSION = '0.2.0'
 export const inject = ['llm', 'tools', 'subagents', 'agents']
@@ -17,6 +22,7 @@ export const inject = ['llm', 'tools', 'subagents', 'agents']
 const DELEGATE_TOOL = 'team_delegate'
 const PROMPT_SECTION = 'chllm-sota:commander'
 const PROMPT_ORDER = 650
+const execFileAsync = promisify(execFile)
 
 /**
  * Intended role table. `provider: 'auto'` resolves the configured DSH provider
@@ -405,12 +411,212 @@ function writeJson(res, status, value) {
   res.end(body)
 }
 
+const WINDOWS_CLIENT_PROBE = String.raw`
+$ErrorActionPreference = 'SilentlyContinue'
+$ProgressPreference = 'SilentlyContinue'
+[Console]::OutputEncoding = [System.Text.UTF8Encoding]::new($false)
+
+$startMenuRoots = @(
+  (Join-Path $env:APPDATA 'Microsoft\Windows\Start Menu\Programs'),
+  (Join-Path $env:ProgramData 'Microsoft\Windows\Start Menu\Programs')
+)
+$wsh = New-Object -ComObject WScript.Shell
+$processes = @(Get-Process -ErrorAction SilentlyContinue)
+$uninstallEntries = @(
+  Get-ItemProperty -Path @(
+    'HKLM:\Software\Microsoft\Windows\CurrentVersion\Uninstall\*',
+    'HKLM:\Software\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall\*',
+    'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\*'
+  ) -ErrorAction SilentlyContinue
+)
+
+function Get-ClientInstallState {
+  param(
+    [string[]]$ProcessNames,
+    [string]$ShortcutPattern,
+    [string]$ExecutablePattern,
+    [string[]]$KnownPaths,
+    [string]$UninstallPattern
+  )
+
+  $sources = @()
+  $running = $false
+  $installPath = $null
+
+  foreach ($process in $processes) {
+    if ($ProcessNames -contains $process.ProcessName) {
+      $running = $true
+      $sources += 'process'
+      try {
+        if (-not $installPath -and $process.Path -and (Test-Path -LiteralPath $process.Path -PathType Leaf)) {
+          $installPath = $process.Path
+        }
+      } catch {}
+    }
+  }
+
+  foreach ($root in $startMenuRoots) {
+    if (-not (Test-Path -LiteralPath $root)) { continue }
+    foreach ($link in @(Get-ChildItem -LiteralPath $root -Recurse -Filter '*.lnk' -ErrorAction SilentlyContinue)) {
+      if ($link.BaseName -notmatch $ShortcutPattern) { continue }
+      try {
+        $target = $wsh.CreateShortcut($link.FullName).TargetPath
+        if ($target -and (Split-Path -Leaf $target) -match $ExecutablePattern -and (Test-Path -LiteralPath $target -PathType Leaf)) {
+          $sources += 'start-menu'
+          if (-not $installPath) { $installPath = $target }
+        }
+      } catch {}
+    }
+  }
+
+  foreach ($installed in $uninstallEntries) {
+    if ($installed.DisplayName -and $installed.DisplayName -match $UninstallPattern) {
+      $sources += 'registry'
+    }
+  }
+
+  foreach ($candidate in $KnownPaths) {
+    if ($candidate -and (Test-Path -LiteralPath $candidate -PathType Leaf)) {
+      $sources += 'filesystem'
+      if (-not $installPath) { $installPath = $candidate }
+    }
+  }
+
+  $version = $null
+  if ($installPath) {
+    try { $version = (Get-Item -LiteralPath $installPath).VersionInfo.FileVersion } catch {}
+  }
+
+  return [pscustomobject]@{
+    installed = ($sources.Count -gt 0)
+    running = $running
+    installPath = $installPath
+    version = $version
+    sources = @($sources | Select-Object -Unique)
+  }
+}
+
+$localAppData = $env:LOCALAPPDATA
+$knownKimi = @()
+$knownMiniMax = @()
+if ($localAppData) {
+  $knownKimi += (Join-Path $localAppData 'Programs\Kimi\Kimi.exe')
+  $knownKimi += (Join-Path $localAppData 'Kimi\Kimi.exe')
+  $knownMiniMax += (Join-Path $localAppData 'Programs\MiniMax Code\MiniMax Code.exe')
+  $knownMiniMax += (Join-Path $localAppData 'MiniMax Code\MiniMax Code.exe')
+}
+if ($env:ProgramFiles) {
+  $knownKimi += (Join-Path $env:ProgramFiles 'Kimi\Kimi.exe')
+  $knownMiniMax += (Join-Path $env:ProgramFiles 'MiniMax Code\MiniMax Code.exe')
+}
+$programFilesX86 = [Environment]::GetEnvironmentVariable('ProgramFiles(x86)')
+if ($programFilesX86) {
+  $knownKimi += (Join-Path $programFilesX86 'Kimi\Kimi.exe')
+  $knownMiniMax += (Join-Path $programFilesX86 'MiniMax Code\MiniMax Code.exe')
+}
+
+$result = [pscustomobject]@{
+  clients = [pscustomobject]@{
+    kimi = (Get-ClientInstallState -ProcessNames @('Kimi') -ShortcutPattern '(?i)kimi' -ExecutablePattern '(?i)^kimi\.exe$' -KnownPaths $knownKimi -UninstallPattern '(?i)^kimi(\s+desktop)?$')
+    minimax = (Get-ClientInstallState -ProcessNames @('MiniMax Code') -ShortcutPattern '(?i)minimax' -ExecutablePattern '(?i)^minimax(\s+code)?\.exe$' -KnownPaths $knownMiniMax -UninstallPattern '(?i)^minimax(\s+code)?$')
+  }
+}
+$result | ConvertTo-Json -Depth 6 -Compress
+`
+
+function unavailableClient() {
+  return {
+    installed: null,
+    running: null,
+    installPath: null,
+    version: null,
+    sources: [],
+  }
+}
+
+function normalizeDetectedClient(raw) {
+  const source = raw && typeof raw === 'object' ? raw : {}
+  return {
+    installed: typeof source.installed === 'boolean' ? source.installed : false,
+    running: source.running === true,
+    installPath: nonEmptyString(source.installPath) ?? null,
+    version: nonEmptyString(source.version) ?? null,
+    sources: Array.isArray(source.sources)
+      ? source.sources.filter((entry) => typeof entry === 'string')
+      : [],
+  }
+}
+
+async function runWindowsClientProbe() {
+  const systemRoot = process.env.SystemRoot || process.env.WINDIR || 'C:\\Windows'
+  const powershell = `${systemRoot}\\System32\\WindowsPowerShell\\v1.0\\powershell.exe`
+  const encoded = Buffer.from(WINDOWS_CLIENT_PROBE, 'utf16le').toString('base64')
+  let stdout
+  try {
+    const result = await execFileAsync(
+      powershell,
+      ['-NoLogo', '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-EncodedCommand', encoded],
+      { encoding: 'utf8', timeout: 15000, maxBuffer: 1024 * 1024, windowsHide: true },
+    )
+    stdout = result.stdout
+  } catch (error) {
+    throw new Error(`Windows 客户端检测执行失败：${readableError(error)}`)
+  }
+
+  const text = String(stdout).replace(/^\uFEFF/, '').trim()
+  if (!text) throw new Error('Windows 客户端检测没有返回结果。')
+  try {
+    return JSON.parse(text)
+  } catch (error) {
+    throw new Error(`Windows 客户端检测结果无法解析：${readableError(error)}`)
+  }
+}
+
+/**
+ * Read-only local environment probe for the initialization button. On Windows
+ * it looks for the desktop clients through running processes, Start Menu
+ * shortcuts, uninstall entries and common install paths. It never installs or
+ * changes anything, and it does not read credentials or API configuration.
+ */
+export async function detectLocalEnvironment({
+  platform = process.platform,
+  runWindowsProbe = runWindowsClientProbe,
+} = {}) {
+  if (platform !== 'win32') {
+    return {
+      platform,
+      supported: false,
+      clients: {
+        kimi: unavailableClient(),
+        minimax: unavailableClient(),
+      },
+    }
+  }
+
+  const raw = await runWindowsProbe()
+  if (!raw || typeof raw !== 'object' || !raw.clients || typeof raw.clients !== 'object') {
+    throw new Error('Windows 客户端检测结果格式无效。')
+  }
+
+  return {
+    platform: 'win32',
+    supported: true,
+    clients: {
+      kimi: normalizeDetectedClient(raw.clients.kimi),
+      minimax: normalizeDetectedClient(raw.clients.minimax),
+    },
+  }
+}
+
 /**
  * DSH host entry. Called once when the bundle is enabled in the Plugins page
  * and disposed when it is disabled; all runtime effects are owned by ctx.
  */
-export async function apply(ctx, rawConfig = {}) {
+export async function apply(ctx, rawConfig = {}, options = {}) {
   const definitions = normalizeRoleDefinitions(rawConfig)
+  const detectEnvironment = typeof options.detectLocalEnvironment === 'function'
+    ? options.detectLocalEnvironment
+    : detectLocalEnvironment
   const state = {
     definitions,
     catalog: [],
@@ -564,5 +770,36 @@ export async function apply(ctx, rawConfig = {}) {
         })()
       },
     }), 'chllm-sota: status route')
+
+    webCtx.effect(() => webCtx.webServer.register({
+      kind: 'exact',
+      path: INITIALIZE_PATH,
+      handler: (req, res) => {
+        if (req.method !== 'POST') {
+          writeJson(res, 405, { ok: false, error: 'method-not-allowed' })
+          return undefined
+        }
+        return (async () => {
+          try {
+            const environment = await detectEnvironment()
+            writeJson(res, 200, {
+              ok: true,
+              plugin: PLUGIN_NAME,
+              version: PLUGIN_VERSION,
+              updatedAt: new Date().toISOString(),
+              environment,
+            })
+          } catch (error) {
+            log('warn', 'environment detection failed:', readableError(error))
+            writeJson(res, 500, {
+              ok: false,
+              plugin: PLUGIN_NAME,
+              error: 'environment-detection-failed',
+              message: readableError(error),
+            })
+          }
+        })()
+      },
+    }), 'chllm-sota: initialize route')
   })
 }

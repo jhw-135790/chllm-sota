@@ -6,6 +6,7 @@ window.__ModuleLoader__.load({
     const NS = "chllm-sota";
     const DEFAULT_ITEM_ID = "kimi";
     const STATUS_URL = "/plugins/chllm-sota/status";
+    const INITIALIZE_URL = "/plugins/chllm-sota/initialize";
     const ROLE_GROUPS = {
       kimi: ["commander", "reviewer"],
       deepseek: ["executor"],
@@ -57,6 +58,22 @@ window.__ModuleLoader__.load({
         configLabel: "配置检测",
         recheck: "重新检测",
         checking: "检测中…",
+        initialize: "初始化",
+        initializing: "初始化中…",
+        initTitle: "初始化",
+        initDescription: "检测本机 Kimi 与 MiniMax 客户端是否已安装。",
+        initChecking: "正在检测本机环境…",
+        initError: "检测失败，请重试。",
+        initUnsupported: "当前系统暂不支持本机客户端检测。",
+        initRetry: "重试",
+        initClose: "关闭",
+        initClientKimi: "Kimi 客户端",
+        initClientMinimax: "MiniMax 客户端",
+        initInstalledRunning: "已安装 · 运行中",
+        initInstalledNotRunning: "已安装 · 未运行",
+        initNotInstalled: "未安装",
+        initMissingNote: "有客户端尚未安装，后续将补充相应处理逻辑。",
+        initReadyNote: "本机 Kimi 与 MiniMax 客户端均已安装。",
         configSummary: "已就绪",
         demoNote: "来自 DSH 实时状态",
         configOffline: "无法读取状态",
@@ -107,6 +124,22 @@ window.__ModuleLoader__.load({
         configLabel: "Configuration check",
         recheck: "Re-check",
         checking: "Checking…",
+        initialize: "Initialize",
+        initializing: "Initializing…",
+        initTitle: "Initialize",
+        initDescription: "Check whether the local Kimi and MiniMax clients are installed.",
+        initChecking: "Checking this computer's environment…",
+        initError: "Check failed. Please try again.",
+        initUnsupported: "Local client detection is not supported on this platform yet.",
+        initRetry: "Retry",
+        initClose: "Close",
+        initClientKimi: "Kimi client",
+        initClientMinimax: "MiniMax client",
+        initInstalledRunning: "Installed · running",
+        initInstalledNotRunning: "Installed · not running",
+        initNotInstalled: "Not installed",
+        initMissingNote: "Some clients are not installed yet. Handling for missing clients will be added later.",
+        initReadyNote: "Both the Kimi and MiniMax clients are installed.",
         configSummary: "Ready",
         demoNote: "Live DSH status",
         configOffline: "Status unavailable",
@@ -181,7 +214,8 @@ window.__ModuleLoader__.load({
         "M19 15l.8 2.2 2.2.8-2.2.8L19 21l-.8-2.2-2.2-.8 2.2-.8L19 15z"
       ],
       intro: ["M4 5h16v14H4z", "M8 9h8", "M8 13h5"],
-      refresh: ["M20 12a8 8 0 1 1-2.6-5.9", "M20 4v4h-4"]
+      refresh: ["M20 12a8 8 0 1 1-2.6-5.9", "M20 4v4h-4"],
+      close: ["M6 6l12 12", "M18 6L6 18"]
     };
 
     const css = `
@@ -195,6 +229,7 @@ window.__ModuleLoader__.load({
         --p-on-soft-muted: #5b6475;
         --p-accent: #5b63d8;
         --p-accent-soft: #eef0ff;
+        position: relative;
         display: flex;
         flex: 1 1 auto;
         width: 100%;
@@ -355,10 +390,48 @@ window.__ModuleLoader__.load({
       }
 
       .chllm-sota-nav-foot {
-        margin-top: auto;
         padding: 10px 10px 0;
         font-size: 12px;
         color: var(--p-muted);
+      }
+
+      .chllm-sota-nav-tail {
+        display: flex;
+        flex-direction: column;
+        gap: 10px;
+        margin-top: auto;
+      }
+
+      .chllm-sota-init-btn {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        gap: 8px;
+        width: 100%;
+        padding: 9px 12px;
+        font: inherit;
+        font-weight: 700;
+        color: var(--p-accent);
+        cursor: pointer;
+        background: var(--p-accent-soft);
+        border: 1px solid transparent;
+        border-radius: 14px;
+        transition: border-color 0.18s ease, transform 0.18s ease;
+      }
+
+      .chllm-sota-init-btn:hover:not(:disabled) {
+        border-color: var(--p-accent);
+        transform: translateY(-1px);
+      }
+
+      .chllm-sota-init-btn:disabled {
+        cursor: default;
+        opacity: 0.7;
+      }
+
+      .chllm-sota-init-btn:focus-visible {
+        outline: 2px solid var(--p-accent);
+        outline-offset: 2px;
       }
 
       /* 右侧信息区 */
@@ -654,6 +727,108 @@ window.__ModuleLoader__.load({
         color: var(--p-muted);
       }
 
+      /* 初始化弹窗 */
+      .chllm-sota-init-overlay {
+        position: absolute;
+        inset: 0;
+        z-index: 30;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        padding: 24px;
+        background: rgba(15, 20, 35, 0.42);
+      }
+
+      .chllm-sota-init-dialog {
+        width: min(420px, 100%);
+        max-height: 100%;
+        overflow: auto;
+        padding: 20px;
+        background: var(--p-card);
+        border: 1px solid var(--p-line);
+        border-radius: 20px;
+        box-shadow: 0 24px 80px rgba(15, 20, 35, 0.28);
+        outline: none;
+      }
+
+      .chllm-sota-init-head {
+        display: flex;
+        align-items: flex-start;
+        justify-content: space-between;
+        gap: 12px;
+      }
+
+      .chllm-sota-init-head h2 {
+        margin: 0;
+        font-size: 20px;
+        font-weight: 800;
+        line-height: 1.3;
+      }
+
+      .chllm-sota-init-desc {
+        margin: 4px 0 0;
+        color: var(--p-muted);
+        font-size: 13px;
+      }
+
+      .chllm-sota-init-close {
+        display: inline-flex;
+        flex: 0 0 auto;
+        align-items: center;
+        justify-content: center;
+        width: 30px;
+        height: 30px;
+        padding: 0;
+        color: var(--p-muted);
+        cursor: pointer;
+        background: transparent;
+        border: 1px solid var(--p-line);
+        border-radius: 999px;
+      }
+
+      .chllm-sota-init-close:hover {
+        color: var(--p-text);
+        border-color: var(--p-accent);
+      }
+
+      .chllm-sota-init-close:focus-visible {
+        outline: 2px solid var(--p-accent);
+        outline-offset: 2px;
+      }
+
+      .chllm-sota-init-loading {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        margin-top: 16px;
+        color: var(--p-muted);
+      }
+
+      .chllm-sota-init-error {
+        margin-top: 16px;
+      }
+
+      .chllm-sota-init-error p {
+        margin: 0 0 12px;
+        color: var(--p-muted);
+      }
+
+      .chllm-sota-init-dialog .chllm-sota-checks {
+        margin-top: 16px;
+      }
+
+      .chllm-sota-init-note {
+        margin: 12px 0 0;
+        color: var(--p-muted);
+        font-size: 12px;
+      }
+
+      .chllm-sota-init-actions {
+        display: flex;
+        justify-content: flex-end;
+        margin-top: 16px;
+      }
+
       /* 简介占位 */
       .chllm-sota-intro {
         max-width: 1040px;
@@ -716,6 +891,10 @@ window.__ModuleLoader__.load({
 
         .chllm-sota-info {
           padding-top: 0;
+        }
+
+        .chllm-sota-init-overlay {
+          padding: 16px;
         }
       }
     `;
@@ -864,13 +1043,153 @@ window.__ModuleLoader__.load({
       );
     }
 
+    function InitializationDialog({
+      tx,
+      loading,
+      error,
+      result,
+      dialogRef,
+      onClose,
+      onRetry
+    }) {
+      const environment = result && result.environment ? result.environment : null;
+      const supported = Boolean(environment && environment.supported);
+      const clients = environment && environment.clients ? environment.clients : {};
+      const clientRows = [
+        { id: "kimi", label: "initClientKimi" },
+        { id: "minimax", label: "initClientMinimax" }
+      ].map((client) => {
+        const check = clients[client.id] || {};
+        const installed = check.installed === true;
+        return {
+          label: client.label,
+          value: installed
+            ? (check.running === true ? "initInstalledRunning" : "initInstalledNotRunning")
+            : "initNotInstalled",
+          status: installed ? "is-ok" : "is-missing"
+        };
+      });
+      const missing = clientRows.some((row) => row.value === "initNotInstalled");
+
+      let body;
+      if (loading) {
+        body = h(
+          "div",
+          { className: "chllm-sota-init-loading", role: "status" },
+          h(
+            "span",
+            { className: "chllm-sota-btn-icon is-spinning", "aria-hidden": true },
+            h(Icon, { d: ICONS.refresh, size: 16 })
+          ),
+          h("span", null, tx("initChecking"))
+        );
+      } else if (error) {
+        body = h(
+          "div",
+          { className: "chllm-sota-init-error", role: "alert" },
+          h("p", null, tx("initError")),
+          h(
+            "button",
+            { type: "button", className: "chllm-sota-btn", onClick: onRetry },
+            tx("initRetry")
+          )
+        );
+      } else if (!supported) {
+        body = h("p", { className: "chllm-sota-init-note" }, tx("initUnsupported"));
+      } else {
+        body = h(
+          React.Fragment,
+          null,
+          h(
+            "div",
+            { className: "chllm-sota-checks", role: "status" },
+            clientRows.map((row) =>
+              h(
+                "div",
+                { key: row.label, className: "chllm-sota-check " + row.status },
+                h("span", { className: "chllm-sota-check-dot", "aria-hidden": true }),
+                h("span", { className: "chllm-sota-check-label" }, tx(row.label)),
+                h("span", { className: "chllm-sota-check-value" }, tx(row.value))
+              )
+            )
+          ),
+          h(
+            "p",
+            { className: "chllm-sota-init-note" },
+            tx(missing ? "initMissingNote" : "initReadyNote")
+          )
+        );
+      }
+
+      return h(
+        "div",
+        { className: "chllm-sota-init-overlay", onClick: onClose },
+        h(
+          "div",
+          {
+            className: "chllm-sota-init-dialog",
+            ref: dialogRef,
+            role: "dialog",
+            "aria-modal": "true",
+            "aria-labelledby": "chllm-sota-init-title",
+            "aria-describedby": "chllm-sota-init-desc",
+            "aria-busy": loading || undefined,
+            tabIndex: -1,
+            onClick: (event) => event.stopPropagation()
+          },
+          h(
+            "div",
+            { className: "chllm-sota-init-head" },
+            h(
+              "div",
+              null,
+              h("h2", { id: "chllm-sota-init-title" }, tx("initTitle")),
+              h(
+                "p",
+                { id: "chllm-sota-init-desc", className: "chllm-sota-init-desc" },
+                tx("initDescription")
+              )
+            ),
+            h(
+              "button",
+              {
+                type: "button",
+                className: "chllm-sota-init-close",
+                "aria-label": tx("initClose"),
+                onClick: onClose
+              },
+              h(Icon, { d: ICONS.close, size: 16 })
+            )
+          ),
+          body,
+          h(
+            "div",
+            { className: "chllm-sota-init-actions" },
+            h(
+              "button",
+              { type: "button", className: "chllm-sota-btn", onClick: onClose },
+              tx("initClose")
+            )
+          )
+        )
+      );
+    }
+
     function Page({ t }) {
       const [activeId, setActiveId] = React.useState(DEFAULT_ITEM_ID);
       const [status, setStatus] = React.useState(null);
       const [offline, setOffline] = React.useState(false);
       const [checking, setChecking] = React.useState(true);
+      const [initOpen, setInitOpen] = React.useState(false);
+      const [initLoading, setInitLoading] = React.useState(false);
+      const [initResult, setInitResult] = React.useState(null);
+      const [initError, setInitError] = React.useState(false);
       const requestRef = React.useRef(0);
       const mountedRef = React.useRef(true);
+      const initRequestRef = React.useRef(0);
+      const initButtonRef = React.useRef(null);
+      const initDialogRef = React.useRef(null);
+      const initWasOpen = React.useRef(false);
 
       async function loadStatus() {
         const requestId = ++requestRef.current;
@@ -894,14 +1213,68 @@ window.__ModuleLoader__.load({
         }
       }
 
+      async function initialize() {
+        const requestId = ++initRequestRef.current;
+        setInitOpen(true);
+        setInitLoading(true);
+        setInitError(false);
+        setInitResult(null);
+        try {
+          const response = await fetch(INITIALIZE_URL, {
+            method: "POST",
+            credentials: "same-origin",
+            cache: "no-store"
+          });
+          if (!response.ok) throw new Error("HTTP " + response.status);
+          const result = await response.json();
+          if (!mountedRef.current || requestId !== initRequestRef.current) return;
+          if (!result || result.ok !== true || !result.environment) {
+            throw new Error("INITIALIZE_FAILED");
+          }
+          setInitResult(result);
+        } catch (_error) {
+          if (!mountedRef.current || requestId !== initRequestRef.current) return;
+          setInitError(true);
+        } finally {
+          if (mountedRef.current && requestId === initRequestRef.current) {
+            setInitLoading(false);
+          }
+        }
+      }
+
+      function closeInitialization() {
+        initRequestRef.current += 1;
+        setInitOpen(false);
+        setInitLoading(false);
+      }
+
       React.useEffect(() => {
         mountedRef.current = true;
         void loadStatus();
         return () => {
           mountedRef.current = false;
           requestRef.current += 1;
+          initRequestRef.current += 1;
         };
       }, []);
+
+      React.useEffect(() => {
+        if (!initOpen) {
+          if (initWasOpen.current) {
+            initWasOpen.current = false;
+            if (initButtonRef.current) initButtonRef.current.focus();
+          }
+          return undefined;
+        }
+
+        initWasOpen.current = true;
+        if (initDialogRef.current) initDialogRef.current.focus();
+        const handleKeyDown = (event) => {
+          if (event.key === "Escape") closeInitialization();
+        };
+        document.addEventListener("keydown", handleKeyDown);
+        return () => document.removeEventListener("keydown", handleKeyDown);
+      }, [initOpen]);
 
       const tx =
         typeof t === "function"
@@ -965,7 +1338,12 @@ window.__ModuleLoader__.load({
         h("style", { dangerouslySetInnerHTML: { __html: css } }),
         h(
           "nav",
-          { className: "chllm-sota-nav", "aria-label": tx("panel") },
+          {
+            className: "chllm-sota-nav",
+            "aria-label": tx("panel"),
+            inert: initOpen || undefined,
+            "aria-hidden": initOpen ? "true" : undefined
+          },
           h(
             "div",
             { className: "chllm-sota-brand" },
@@ -1005,15 +1383,54 @@ window.__ModuleLoader__.load({
               )
             )
           ),
-          h("div", { className: "chllm-sota-nav-foot" }, navNote)
+          h(
+            "div",
+            { className: "chllm-sota-nav-tail" },
+            h(
+              "button",
+              {
+                ref: initButtonRef,
+                type: "button",
+                className: "chllm-sota-init-btn",
+                "aria-haspopup": "dialog",
+                onClick: initialize,
+                disabled: initLoading
+              },
+              h(
+                "span",
+                {
+                  className: "chllm-sota-btn-icon" + (initLoading ? " is-spinning" : ""),
+                  "aria-hidden": true
+                },
+                h(Icon, { d: ICONS.spark, size: 15 })
+              ),
+              tx(initLoading ? "initializing" : "initialize")
+            ),
+            h("div", { className: "chllm-sota-nav-foot" }, navNote)
+          )
         ),
         h(
           "div",
-          { className: "chllm-sota-main" },
+          {
+            className: "chllm-sota-main",
+            inert: initOpen || undefined,
+            "aria-hidden": initOpen ? "true" : undefined
+          },
           character
             ? h(CharacterView, { character, tx, checking, onRecheck: recheck, sourceNote })
             : h(IntroView, { tx })
-        )
+        ),
+        initOpen
+          ? h(InitializationDialog, {
+              tx,
+              loading: initLoading,
+              error: initError,
+              result: initResult,
+              dialogRef: initDialogRef,
+              onClose: closeInitialization,
+              onRetry: initialize
+            })
+          : null
       );
     }
 

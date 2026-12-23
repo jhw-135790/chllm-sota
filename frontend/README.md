@@ -10,6 +10,7 @@
 - 子代理只收到总指挥写的任务书，不继承父对话；完成后结果送回报文。需要千问生图时由 worker 调用已安装 `dsh-image-gen` 的 `generate_image`、`generate_images`、`edit_image`。
 - 关闭插件会卸载总指挥提示词、`team_delegate`、状态接口并恢复被接管的会话；新会话回到 DSH 默认模型。只需在 DSH Plugins 页面切换一次。
 - 页面右侧“配置检测”已接真实数据：总指挥、执行者、审核、前端设计、视频、千问生图就绪状态；点“重新检测”即时刷新。
+- 左侧导航底部新增“初始化”按钮。点击后调用 `POST /plugins/chllm-sota/initialize`，只读检测本机 Windows 是否已安装 Kimi 与 MiniMax 桌面客户端，并在弹窗中显示安装/运行状态；不会自动安装客户端，也不读取 API Key。
 
 ## 安装和使用
 
@@ -20,6 +21,8 @@
 5. 要关闭分工，在 Plugins 页面关闭该插件即可；不需要删除模型配置或改任何代码。
 
 状态接口：`GET /plugins/chllm-sota/status`（仅只读元数据，无 API Key）。角色路由默认会从当前 DSH 模型目录自动发现；特殊 provider 可在插件行的 `config.roles` 中指定 `provider/model/reasoningEffort`。
+
+初始化接口：`POST /plugins/chllm-sota/initialize`。目前仅 Windows 支持本机客户端检测；未安装客户端的后续处理与 API 配置接口尚未实现。
 
 ## 素材与开发
 

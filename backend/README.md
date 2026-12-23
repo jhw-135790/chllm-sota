@@ -19,6 +19,7 @@
 - **千问生图**：不重复实现，不读取密钥。需要图片的 worker 直接调用已安装 `dsh-image-gen` 的 `generate_image` / `generate_images` / `edit_image`。视频工具与 DSH 原生工具一样由 worker 继承。
 - **状态与开关**：`agent/created` 与 `agent/inbox/inserted` 事件在步骤捕获模型前完成切换。禁用插件会移除提示词、工具与状态接口，并恢复由插件接管的当前会话模型；DSH 的全局默认模型配置不被修改，因此禁用后的新会话回到默认模型。插件没有另外的开关。
 - **状态接口**：`GET /plugins/chllm-sota/status` 只读返回角色路由是否就绪、模型名以及已安装的生图/视频工具；页面“重新检测”读取它，不调用模型、不消耗 token。
+- **初始化**：前端左侧导航的“初始化”按钮调用 `POST /plugins/chllm-sota/initialize`。Host 只读检测本机 Windows 的 Kimi、MiniMax 桌面客户端（运行进程、开始菜单快捷方式、卸载注册表项和常见安装路径），返回 `installed`、`running`、安装路径和版本等信息；不安装软件，也不读取 API Key。未安装客户端的处理与 API 配置接口尚未实现。
 
 ## 电脑上的配置
 
