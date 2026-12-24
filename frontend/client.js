@@ -33,7 +33,7 @@ window.__ModuleLoader__.load({
         brandTitle: "模型娘",
         brandSub: "多模型协作",
         intro: "简介",
-        introPlaceholder: "Kimi K3.1 Pro 担任总指挥，DeepSeek V4.1 Flash 负责执行，Kimi K3.2 Flash 负责审核；MiniMax 负责前端设计与视频，千问生图通过已安装的 dsh-image-gen 调用。开启插件即启用多模型分工。",
+        introPlaceholder: "Kimi K3.1 Pro 担任 DSH 总指挥，DeepSeek V4.1 Flash 负责执行；Kimi K3.2 Flash 通过 Kimi Code CLI 审核，MiniMax 通过 MiniMax Code CLI 负责前端设计与视频。千问生图继续由已安装的 dsh-image-gen 调用。开启插件即启用多模型分工。",
         navHint: "正在读取配置…",
         navLoading: "正在读取配置…",
         navOnline: "分工模式已开启",
@@ -61,7 +61,7 @@ window.__ModuleLoader__.load({
         initialize: "初始化",
         initializing: "初始化中…",
         initTitle: "初始化",
-        initDescription: "检测本机 Kimi 与 MiniMax 客户端是否已安装。",
+        initDescription: "检测本机 Kimi、MiniMax 客户端及命令行 Agent（kimi / mcode）是否可用。",
         initChecking: "正在检测本机环境…",
         initError: "检测失败，请重试。",
         initUnsupported: "当前系统暂不支持本机客户端检测。",
@@ -69,11 +69,15 @@ window.__ModuleLoader__.load({
         initClose: "关闭",
         initClientKimi: "Kimi 客户端",
         initClientMinimax: "MiniMax 客户端",
+        initCliKimi: "Kimi Code CLI · kimi",
+        initCliMinimax: "MiniMax Code CLI · mcode",
         initInstalledRunning: "已安装 · 运行中",
         initInstalledNotRunning: "已安装 · 未运行",
         initNotInstalled: "未安装",
-        initMissingNote: "有客户端尚未安装，后续将补充相应处理逻辑。",
-        initReadyNote: "本机 Kimi 与 MiniMax 客户端均已安装。",
+        initCliAvailable: "已安装 · 命令可用",
+        initCliNotAvailable: "未找到命令",
+        initMissingNote: "有客户端或 CLI 未就绪；K3.2 Flash 审核需要 kimi，MiniMax 分工需要 mcode。",
+        initReadyNote: "Kimi、MiniMax 客户端与 CLI Agent 均已就绪。",
         configSummary: "已就绪",
         demoNote: "来自 DSH 实时状态",
         configOffline: "无法读取状态",
@@ -99,7 +103,7 @@ window.__ModuleLoader__.load({
         brandTitle: "Model Girls",
         brandSub: "Multi-model collaboration",
         intro: "Intro",
-        introPlaceholder: "Kimi K3.1 Pro leads as commander, DeepSeek V4.1 Flash executes, and Kimi K3.2 Flash reviews. MiniMax handles frontend design and video, while Qwen image generation runs through the installed dsh-image-gen plugin. Enable this plugin to turn on multi-model collaboration.",
+        introPlaceholder: "Kimi K3.1 Pro leads this DSH session and DeepSeek V4.1 Flash executes. Kimi K3.2 Flash reviews through Kimi Code CLI, while MiniMax handles frontend design and video through MiniMax Code CLI. Qwen image generation continues through the installed dsh-image-gen plugin. Enable this plugin to turn on multi-model collaboration.",
         navHint: "Loading configuration…",
         navLoading: "Loading configuration…",
         navOnline: "Collaboration mode is on",
@@ -127,7 +131,7 @@ window.__ModuleLoader__.load({
         initialize: "Initialize",
         initializing: "Initializing…",
         initTitle: "Initialize",
-        initDescription: "Check whether the local Kimi and MiniMax clients are installed.",
+        initDescription: "Check the Kimi and MiniMax desktop clients and the command-line agents (kimi / mcode).",
         initChecking: "Checking this computer's environment…",
         initError: "Check failed. Please try again.",
         initUnsupported: "Local client detection is not supported on this platform yet.",
@@ -135,11 +139,15 @@ window.__ModuleLoader__.load({
         initClose: "Close",
         initClientKimi: "Kimi client",
         initClientMinimax: "MiniMax client",
+        initCliKimi: "Kimi Code CLI · kimi",
+        initCliMinimax: "MiniMax Code CLI · mcode",
         initInstalledRunning: "Installed · running",
         initInstalledNotRunning: "Installed · not running",
         initNotInstalled: "Not installed",
-        initMissingNote: "Some clients are not installed yet. Handling for missing clients will be added later.",
-        initReadyNote: "Both the Kimi and MiniMax clients are installed.",
+        initCliAvailable: "Installed · command available",
+        initCliNotAvailable: "Command not found",
+        initMissingNote: "A client or CLI is not ready. K3.2 Flash review needs kimi; MiniMax design and video need mcode.",
+        initReadyNote: "Kimi and MiniMax clients and CLI agents are ready.",
         configSummary: "Ready",
         demoNote: "Live DSH status",
         configOffline: "Status unavailable",
@@ -170,7 +178,7 @@ window.__ModuleLoader__.load({
         id: "kimi",
         accent: "#5b63d8",
         soft: "#eef0ff",
-        models: ["Kimi K3.1 Pro", "Kimi K3.2 Flash"],
+        models: ["Kimi K3.1 Pro", "Kimi K3.2 Flash · CLI"],
         tags: ["kimi.tag1", "kimi.tag2"],
         checks: [
           { label: "role.commander", status: "warn", value: (tx) => tx("value.pending") },
@@ -191,7 +199,7 @@ window.__ModuleLoader__.load({
         id: "minimax",
         accent: "#f0507d",
         soft: "#fff0f4",
-        models: ["MiniMax M4"],
+        models: ["MiniMax Code CLI"],
         tags: ["minimax.tag1", "minimax.tag2"],
         checks: [
           { label: "role.designer", status: "warn", value: (tx) => tx("value.pending") },
@@ -1055,6 +1063,7 @@ window.__ModuleLoader__.load({
       const environment = result && result.environment ? result.environment : null;
       const supported = Boolean(environment && environment.supported);
       const clients = environment && environment.clients ? environment.clients : {};
+      const cli = environment && environment.cli ? environment.cli : {};
       const clientRows = [
         { id: "kimi", label: "initClientKimi" },
         { id: "minimax", label: "initClientMinimax" }
@@ -1069,7 +1078,20 @@ window.__ModuleLoader__.load({
           status: installed ? "is-ok" : "is-missing"
         };
       });
-      const missing = clientRows.some((row) => row.value === "initNotInstalled");
+      const cliRows = [
+        { id: "kimi", label: "initCliKimi" },
+        { id: "minimax", label: "initCliMinimax" }
+      ].map((agent) => {
+        const check = cli[agent.id] || {};
+        const available = check.available === true;
+        return {
+          label: agent.label,
+          value: available ? "initCliAvailable" : "initCliNotAvailable",
+          status: available ? "is-ok" : "is-missing"
+        };
+      });
+      const rows = [...clientRows, ...cliRows];
+      const missing = rows.some((row) => row.status !== "is-ok");
 
       let body;
       if (loading) {
@@ -1103,7 +1125,7 @@ window.__ModuleLoader__.load({
           h(
             "div",
             { className: "chllm-sota-checks", role: "status" },
-            clientRows.map((row) =>
+            rows.map((row) =>
               h(
                 "div",
                 { key: row.label, className: "chllm-sota-check " + row.status },

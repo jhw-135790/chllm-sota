@@ -1,6 +1,6 @@
 {
   "meta": {
     "title": "多模型协作",
-    "description": "开启后让新对话由 Kimi 总指挥按角色调度 DeepSeek 与 MiniMax 子代理，并在页面实时检测模型路由和插件配置。"
+    "description": "开启后由 Kimi K3.1 Pro 总指挥，DeepSeek V4.1 Flash 执行，Kimi K3.2 Flash 与 MiniMax 通过各自 CLI Agent 分工；页面可实时检测模型路由、CLI 和本机客户端。"
   }
 }

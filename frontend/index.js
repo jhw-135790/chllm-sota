@@ -1,4 +1,7 @@
-import { execFile } from 'node:child_process'
+import { execFile, spawn } from 'node:child_process'
+import { randomUUID } from 'node:crypto'
+import { existsSync } from 'node:fs'
+import { extname, isAbsolute, join } from 'node:path'
 import { promisify } from 'node:util'
 
 /**
@@ -16,7 +19,7 @@ import { promisify } from 'node:util'
 export const STATUS_PATH = '/plugins/chllm-sota/status'
 export const INITIALIZE_PATH = '/plugins/chllm-sota/initialize'
 export const PLUGIN_NAME = '@local/chllm-sota'
-export const PLUGIN_VERSION = '0.2.0'
+export const PLUGIN_VERSION = '0.3.0'
 export const inject = ['llm', 'tools', 'subagents', 'agents']
 
 const DELEGATE_TOOL = 'team_delegate'
@@ -33,6 +36,7 @@ export const DEFAULT_ROLES = Object.freeze({
   commander: {
     label: '总指挥',
     purpose: '理解目标、拆解任务、写任务书、验收并汇总。',
+    transport: 'dsh',
     provider: 'auto',
     model: 'kimi-k3.1-pro',
     models: ['kimi-k3.1-pro'],
@@ -42,15 +46,14 @@ export const DEFAULT_ROLES = Object.freeze({
   reviewer: {
     label: '审核',
     purpose: '独立审核实现、接口、测试证据和最终交付。',
-    provider: 'auto',
-    model: 'kimi-k3.2-flash',
-    models: ['kimi-k3.2-flash', 'kimi-k3.2'],
-    providers: ['moonshotai-cn', 'moonshotai'],
-    reasoningEffort: 'high',
+    transport: 'cli',
+    cli: 'kimi',
+    cliModel: 'k3.2-flash',
   },
   executor: {
     label: '执行者',
     purpose: '后端和代码实现、运行测试并交付可验证结果。',
+    transport: 'dsh',
     provider: 'auto',
     model: 'deepseek-flash',
     models: ['deepseek-flash', 'deepseek-v4.1-flash'],
@@ -59,20 +62,22 @@ export const DEFAULT_ROLES = Object.freeze({
   },
   designer: {
     label: '前端设计',
-    purpose: '前端界面设计、视觉实现与验收；可按需使用已安装的千问生图工具。',
-    provider: 'auto',
-    model: 'MiniMax-M4',
-    models: ['MiniMax-M4', 'MiniMax-M3.1-Flash', 'MiniMax-M3'],
-    providers: ['minimax-cn', 'minimax'],
+    purpose: '通过 MiniMax Code CLI 完成前端设计与界面实现，使用它自己的文件、终端等工具。',
+    transport: 'cli',
+    cli: 'minimax',
+    cliModel: undefined,
+    cliPromptMode: 'coding',
+    cliPermission: 'full',
     reasoningEffort: 'high',
   },
   video: {
     label: '视频生成',
-    purpose: '视频生成、剪辑或动效方案及视频产出。',
-    provider: 'auto',
-    model: 'MiniMax-M4',
-    models: ['MiniMax-M4', 'MiniMax-M3.1-Flash', 'MiniMax-M3'],
-    providers: ['minimax-cn', 'minimax'],
+    purpose: '通过 MiniMax Code CLI 完成视频生成、剪辑或动效方案及视频产出，使用它自己的工具。',
+    transport: 'cli',
+    cli: 'minimax',
+    cliModel: undefined,
+    cliPromptMode: 'coding',
+    cliPermission: 'full',
     reasoningEffort: 'high',
   },
 })
@@ -80,9 +85,69 @@ export const DEFAULT_ROLES = Object.freeze({
 const DELEGATE_ROLES = ['executor', 'reviewer', 'designer', 'video']
 const IMAGE_TOOL_NAMES = ['generate_image', 'generate_images', 'edit_image']
 const VIDEO_TOOL_PATTERN = /video/i
+const CLI_DEFAULT_TIMEOUT_MS = 30 * 60 * 1000
+const CLI_OUTPUT_LIMIT = 16 * 1024 * 1024
+const CLI_STDERR_LIMIT = 8000
 
 function nonEmptyString(value) {
   return typeof value === 'string' && value.trim() ? value.trim() : undefined
+}
+
+/** Resolve a CLI command on PATH without invoking a shell. */
+export function findExecutable(command, {
+  platform = process.platform,
+  env = process.env,
+  exists = existsSync,
+} = {}) {
+  const requested = nonEmptyString(command)
+  if (!requested) return null
+  const hasDirectory = isAbsolute(requested) || requested.includes('/') || requested.includes('\\')
+  if (hasDirectory) return exists(requested) ? requested : null
+
+  const pathValue = env.PATH || env.Path || env.path || ''
+  const directories = pathValue
+    .split(platform === 'win32' ? ';' : ':')
+    .map((entry) => entry.trim().replace(/^"(.*)"$/, '$1'))
+    .filter(Boolean)
+  const extensions = platform === 'win32'
+    ? (env.PATHEXT || '.COM;.EXE;.BAT;.CMD').split(';').filter(Boolean)
+    : ['']
+  const names = platform === 'win32' && !extname(requested)
+    ? [requested, ...extensions.map((extension) => requested + extension.toLowerCase())]
+    : [requested]
+  for (const directory of directories) {
+    for (const name of names) {
+      const candidate = join(directory, name)
+      if (exists(candidate)) return candidate
+    }
+  }
+  return null
+}
+
+/**
+ * Read-only PATH lookup for the two CLI agents. Desktop clients are detected
+ * separately by detectLocalEnvironment; these commands are what actually runs
+ * the reviewer and MiniMax workers.
+ */
+export function detectCliAgents({
+  platform = process.platform,
+  env = process.env,
+  exists = existsSync,
+} = {}) {
+  const kimiPath = findExecutable('kimi', { platform, env, exists })
+  const minimaxPath = findExecutable('mcode', { platform, env, exists })
+  return {
+    kimi: {
+      command: 'kimi',
+      available: Boolean(kimiPath),
+      path: kimiPath || null,
+    },
+    minimax: {
+      command: 'mcode',
+      available: Boolean(minimaxPath),
+      path: minimaxPath || null,
+    },
+  }
 }
 
 /** Merge optional plugin config over the built-in role table. */
@@ -93,20 +158,43 @@ export function normalizeRoleDefinitions(rawConfig = {}) {
   const roles = {}
   for (const [id, defaults] of Object.entries(DEFAULT_ROLES)) {
     const raw = rawRoles[id] && typeof rawRoles[id] === 'object' ? rawRoles[id] : {}
-    const explicitModel = nonEmptyString(raw.model)
-    roles[id] = {
+    const merged = {
       ...defaults,
       ...raw,
       label: nonEmptyString(raw.label) || defaults.label,
       purpose: nonEmptyString(raw.purpose) || defaults.purpose,
-      provider: nonEmptyString(raw.provider) || defaults.provider,
-      model: explicitModel || defaults.model,
-      models: explicitModel ? [explicitModel] : defaults.models,
-      providers: defaults.providers,
-      reasoningEffort: raw.reasoningEffort === null
-        ? undefined
-        : nonEmptyString(raw.reasoningEffort) || defaults.reasoningEffort,
+      transport: raw.transport === 'cli' || raw.transport === 'dsh' ? raw.transport : defaults.transport,
     }
+    if (merged.transport === 'cli') {
+      const rawCliModel = Object.prototype.hasOwnProperty.call(raw, 'cliModel') ? raw.cliModel : defaults.cliModel
+      merged.cli = nonEmptyString(raw.cli) || defaults.cli
+      merged.cliModel = rawCliModel === null ? undefined : nonEmptyString(rawCliModel)
+      merged.cliPromptMode = raw.cliPromptMode === null
+        ? undefined
+        : nonEmptyString(raw.cliPromptMode) || defaults.cliPromptMode
+      merged.cliPermission = raw.cliPermission === null
+        ? undefined
+        : nonEmptyString(raw.cliPermission) || defaults.cliPermission
+      merged.reasoningEffort = raw.reasoningEffort === null
+        ? undefined
+        : nonEmptyString(raw.reasoningEffort) || defaults.reasoningEffort
+      const rawTimeout = Object.prototype.hasOwnProperty.call(raw, 'timeoutMs') ? raw.timeoutMs : defaults.timeoutMs
+      merged.timeoutMs = rawTimeout === null
+        ? undefined
+        : Number.isFinite(rawTimeout) && rawTimeout > 0
+          ? rawTimeout
+          : defaults.timeoutMs
+    } else {
+      const explicitModel = nonEmptyString(raw.model)
+      merged.provider = nonEmptyString(raw.provider) || defaults.provider
+      merged.model = explicitModel || defaults.model
+      merged.models = explicitModel ? [explicitModel] : defaults.models
+      merged.providers = defaults.providers
+      merged.reasoningEffort = raw.reasoningEffort === null
+        ? undefined
+        : nonEmptyString(raw.reasoningEffort) || defaults.reasoningEffort
+    }
+    roles[id] = merged
   }
   return roles
 }
@@ -165,6 +253,59 @@ function pickModel(spec, catalog) {
   return undefined
 }
 
+/** Provider name used for one CLI role in the DSH subagent registry. */
+export function cliProviderName(roleId) {
+  return `chllm-sota-cli-${roleId}`
+}
+
+function resolveCliRole(id, spec, cli) {
+  const detection = cli && cli[spec.cli]
+  const command = spec.cli === 'kimi' ? 'kimi' : 'mcode'
+  const providerName = spec.cli === 'kimi' ? 'Kimi Code CLI' : 'MiniMax Code CLI'
+  const provider = spec.cli === 'kimi' ? 'kimi-cli' : 'minimax-cli'
+  const model = spec.cli === 'kimi'
+    ? (spec.cliModel || 'k3.2-flash')
+    : (spec.cliModel || 'cli-default')
+  const modelName = spec.cli === 'kimi'
+    ? (model === 'k3.2-flash' ? 'Kimi K3.2 Flash (CLI)' : `Kimi CLI · ${model}`)
+    : (spec.cliModel || 'MiniMax Code CLI')
+  if (detection && detection.available) {
+    return {
+      id,
+      label: spec.label,
+      purpose: spec.purpose,
+      available: true,
+      transport: 'cli',
+      cli: spec.cli,
+      command,
+      executable: detection.path || command,
+      provider,
+      providerName,
+      model,
+      modelName,
+      subagentProvider: cliProviderName(id),
+      reasoningEffort: spec.reasoningEffort,
+    }
+  }
+  return {
+    id,
+    label: spec.label,
+    purpose: spec.purpose,
+    available: false,
+    transport: 'cli',
+    cli: spec.cli,
+    command,
+    executable: detection && detection.path ? detection.path : null,
+    provider,
+    providerName,
+    model,
+    modelName,
+    subagentProvider: cliProviderName(id),
+    reasoningEffort: spec.reasoningEffort,
+    reason: `未找到 ${providerName}：请安装命令行 Agent，并确认 \`${command}\` 在启动 DSH 的 PATH 中。`,
+  }
+}
+
 function unavailableRole(id, spec, catalog, reason) {
   return {
     id,
@@ -181,8 +322,9 @@ function unavailableRole(id, spec, catalog, reason) {
   }
 }
 
-/** Resolve one role against the live DSH model catalog. */
-export function resolveRole(id, spec, catalog) {
+/** Resolve one role against either the live DSH model catalog or local CLIs. */
+export function resolveRole(id, spec, catalog, cli = {}) {
+  if (spec.transport === 'cli') return resolveCliRole(id, spec, cli)
   const selected = pickModel(spec, catalog)
   if (selected) {
     return {
@@ -213,10 +355,10 @@ export function resolveRole(id, spec, catalog) {
 }
 
 /** Resolve every role against a catalog snapshot. */
-export function resolveRoles(definitions, catalog) {
+export function resolveRoles(definitions, catalog, cli = {}) {
   const roles = {}
   for (const [id, spec] of Object.entries(definitions)) {
-    roles[id] = resolveRole(id, spec, catalog)
+    roles[id] = resolveRole(id, spec, catalog, cli)
   }
   return roles
 }
@@ -249,7 +391,7 @@ export function buildCommanderPrompt(definitions, roles) {
     const role = roles[id]
     const routing = role && role.available
       ? `${role.providerName || role.provider} / ${role.modelName || role.model}`
-      : `未就绪（目标 ${spec.model}；必须先补齐模型路由）`
+      : `未就绪（${spec.transport === 'cli' ? `需要命令行 ${spec.cli === 'kimi' ? 'kimi' : 'mcode'}` : `目标 ${spec.model}`}）`
     lines.push(`- role="${id}"（${spec.label}，${routing}）：${spec.purpose}`)
   }
   return [
@@ -259,13 +401,13 @@ export function buildCommanderPrompt(definitions, roles) {
     ...lines,
     '',
     '工作规则：',
-    '1. 你拥有当前 DSH 会话提供的全部工具（文件系统、PowerShell、搜索、网页、目标/待办、原生 subagent 等）。需要事实时先读仓库或调用工具核实，不要臆造文件、测试结果或命令输出。跨模型分工时优先用 `team_delegate`，它会为指定角色启动独立的 DSH 子会话，并把结果通过系统的完成通知送回。',
+    '1. 你拥有当前 DSH 会话提供的全部工具（文件系统、PowerShell、搜索、网页、目标/待办等）。需要事实时先读仓库或调用工具核实，不要臆造文件、测试结果或命令输出。跨模型分工时用 `team_delegate`：executor 会启动独立 DSH 子会话，reviewer/designer/video 会启动独立命令行 Agent 子进程并在完成后把结果送回来。',
     '2. 只有你能调用 `team_delegate`。调用前写一份完整、自包含的任务书（task 参数）：目标、已确认背景与事实、涉及路径、接口/数据结构契约、写入边界、验收标准、测试方式和交付格式。子代理看不到本对话，也不会自动读取你脑中的全局计划；不要把任务拆解成一句口号。不要把 API Key、令牌等秘密写进任务书。',
-    '3. 小问题可直接回答；非平凡任务按需分派。独立的子任务可在同一轮并行调用 `team_delegate`。派发后继续做可以并行做的事，或者结束本轮等待系统通知；系统会在子代理完成后唤醒你，不要轮询。需要补充要求或返工时，可对返回的子代理名使用 `send_message`。',
-    '4. 默认流水线：你规划并写任务书；role="executor" 的 DeepSeek V4.1 Flash 负责后端/代码实现与测试；role="designer" 的 MiniMax 负责前端设计和界面实现；role="video" 的 MiniMax 负责视频生成与产出。给前端/视频的任务书必须写清页面或视频目标、素材、验收标准。',
-    '5. 生图通过已安装的 dsh-image-gen 插件（千问）完成：由需要图片的 worker 调用 `generate_image` / `generate_images` / `edit_image`，不要让总指挥绕过该插件直接调用生图 API，也不要编造图片结果。图片产物作为文件链接交给用户。',
-    '6. 交付前至少调用一次 role="reviewer" 的 Kimi K3.2 Flash 做独立审核。给审核员的任务书必须包含原始需求摘要、改动清单或文件链接、测试证据和已知风险。若审核不通过，按意见让对应执行者修复，再送审；直到关键问题关闭后才向用户汇总。',
-    '7. 如果某个角色显示“未就绪”，不要假装它完成了工作，也不要悄悄换成别的模型；直接告诉用户缺少哪个模型路由或配置。',
+    '3. 小问题可直接回答；非平凡任务按需分派。独立的子任务可在同一轮并行调用 `team_delegate`。派发后继续做可以并行做的事，或者结束本轮等待系统通知；系统会在子代理完成后唤醒你，不要轮询。reviewer 和 designer/video 是外部 CLI Agent，运行在自己的会话中并使用各自的文件/终端等工具，不支持 `send_message`；返工请重新 `team_delegate` 并附上上一轮反馈和完整任务书。',
+    '4. 默认流水线：你规划并写任务书；role="executor" 的 DeepSeek V4.1 Flash 负责后端/代码实现与测试；role="designer" 的 MiniMax Code CLI 负责前端设计和界面实现；role="video" 的 MiniMax Code CLI 负责视频生成与产出，它们会使用自己 Agent 的工具。给前端/视频的任务书必须写清页面或视频目标、素材、验收标准。',
+    '5. 生图通过已安装的 dsh-image-gen 插件（千问）完成：需要图片时由你自己（或 DSH 原生 worker）调用 `generate_image` / `generate_images` / `edit_image`，把生成结果的路径或文件链接写进给 CLI worker 的任务书。外部 CLI Agent 看不到 DSH 的工具，不要让它们调用 `generate_image`；也不要编造图片结果。图片产物作为文件链接交给用户。',
+    '6. 交付前至少调用一次 role="reviewer" 的 Kimi K3.2 Flash（Kimi Code CLI）做独立审核。给审核员的任务书必须包含原始需求摘要、改动清单或文件链接、测试证据和已知风险。若审核不通过，按意见让对应执行者修复（CLI 审核员如需复审就重新派发），直到关键问题关闭后才向用户汇总。',
+    '7. 如果某个角色显示“未就绪”，不要假装它完成了工作，也不要悄悄换成别的模型；直接告诉用户缺少哪个 CLI 命令或 DSH 模型路由。',
     '8. 最终答复用用户的语言说明：做了什么、涉及哪些文件或产物、验证情况、未解决的风险。不要把未经核验的中间结论写成事实。',
   ].join('\n')
 }
@@ -294,6 +436,337 @@ function inspectIntegrations(tools) {
   }
 }
 
+function appendTail(previous, chunk, limit) {
+  const combined = previous + chunk
+  return combined.length > limit ? combined.slice(-limit) : combined
+}
+
+function truncateUtf8(text, limitBytes) {
+  const buffer = Buffer.from(text, 'utf8')
+  if (buffer.length <= limitBytes) return text
+  return buffer.subarray(buffer.length - limitBytes).toString('utf8').replace(/^\uFFFD+/, '')
+}
+
+function quoteWindowsArgument(value) {
+  const text = String(value)
+  if (!text) return '""'
+  return /[\s"&|<>^()%!]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text
+}
+
+/** Spawn an already-resolved CLI. Windows .cmd/.bat shims go through cmd.exe. */
+function spawnResolvedCommand(executable, args, options) {
+  if (process.platform === 'win32' && /\.(?:cmd|bat)$/i.test(executable)) {
+    const line = [executable, ...args].map(quoteWindowsArgument).join(' ')
+    return spawn(line, { ...options, shell: true })
+  }
+  return spawn(executable, args, options)
+}
+
+/**
+ * Translate one worker role into the documented non-interactive CLI call.
+ * The prompt is always sent over stdin, never interpolated into a shell line.
+ */
+export function buildCliInvocation(spec, task) {
+  if (spec.cli === 'kimi') {
+    return {
+      outputKind: 'kimi-stream-json',
+      stdin: String(task ?? ''),
+      args: [
+        '--model', spec.cliModel || 'k3.2-flash',
+        '--prompt', '--stdin',
+        '--output-format', 'stream-json',
+      ],
+    }
+  }
+  if (spec.cli === 'minimax') {
+    const args = ['exec', '--input', '-', '--input-format', 'text', '--output-format', 'json']
+    if (spec.cliPermission) args.push('--permission', spec.cliPermission)
+    if (spec.cliPromptMode) args.push('--prompt-mode', spec.cliPromptMode)
+    if (spec.cliModel) args.push('--model', spec.cliModel)
+    if (spec.reasoningEffort) args.push('--effort', spec.reasoningEffort)
+    return {
+      outputKind: 'minimax-json',
+      stdin: String(task ?? ''),
+      args,
+    }
+  }
+  throw new Error(`不支持的 CLI 角色：${spec.cli}`)
+}
+
+/** Parse Kimi Code CLI's stream-json stdout and pick the final assistant text. */
+export function parseKimiStreamOutput(stdout) {
+  let finalText = ''
+  let sessionId = null
+  let sawJson = false
+  for (const line of String(stdout).split(/\r?\n/)) {
+    const trimmed = line.trim()
+    if (!trimmed) continue
+    let event
+    try {
+      event = JSON.parse(trimmed)
+    } catch {
+      continue
+    }
+    if (!event || typeof event !== 'object') continue
+    sawJson = true
+    if (typeof event.session_id === 'string') sessionId = event.session_id
+    if (event.role === 'assistant'
+      && typeof event.content === 'string'
+      && event.content.trim()
+      && !(Array.isArray(event.tool_calls) && event.tool_calls.length > 0)) {
+      finalText = event.content
+    }
+  }
+  if (finalText.trim()) return { ok: true, text: finalText.trim(), sessionId }
+  if (!sawJson && String(stdout).trim()) return { ok: true, text: String(stdout).trim(), sessionId }
+  return { ok: false, error: 'Kimi Code CLI 已结束，但没有返回最终助手文本。', sessionId }
+}
+
+/** Parse MiniMax Code CLI's `mcode exec --output-format json` result. */
+export function parseMinimaxJsonOutput(stdout) {
+  let result
+  try {
+    result = JSON.parse(String(stdout).trim())
+  } catch {
+    return { ok: false, error: 'MiniMax Code CLI 的标准输出不是有效 JSON。' }
+  }
+  if (!result || typeof result !== 'object') {
+    return { ok: false, error: 'MiniMax Code CLI 返回了空的执行结果。' }
+  }
+  const text = typeof result.output === 'string' ? result.output.trim() : ''
+  const model = result.model && typeof result.model === 'object'
+    ? String(result.model.modelId || result.model.id || result.model.providerId || '')
+    : ''
+  if (result.status === 'succeeded') {
+    if (!text) return { ok: false, error: 'MiniMax Code CLI 成功结束但没有返回最终文本。', model }
+    return { ok: true, text, model }
+  }
+  let detail = ''
+  if (result.error && typeof result.error === 'object') {
+    detail = typeof result.error.message === 'string' ? result.error.message : JSON.stringify(result.error)
+  } else if (typeof result.error === 'string') {
+    detail = result.error
+  }
+  return {
+    ok: false,
+    error: `MiniMax Code CLI 返回状态 ${String(result.status || 'unknown')}${detail ? `：${detail}` : ''}`,
+    model,
+  }
+}
+
+/**
+ * Execute one CLI agent as a DSH-compatible external subagent run. The agent
+ * uses its own login, tools, MCP configuration and workspace rules.
+ */
+export function runCliAgent({
+  roleId,
+  spec,
+  task,
+  cwd,
+  signal,
+  executable,
+  spawnCommand = spawnResolvedCommand,
+  env = process.env,
+  timeoutMs = spec.timeoutMs || CLI_DEFAULT_TIMEOUT_MS,
+}) {
+  if (signal && signal.aborted) throw new Error('CLI 任务在启动前已被取消。')
+  const invocation = buildCliInvocation(spec, task)
+  let child
+  try {
+    child = spawnCommand(executable, invocation.args, {
+      cwd,
+      env: { ...env, NO_COLOR: '1' },
+      stdio: ['pipe', 'pipe', 'pipe'],
+      windowsHide: true,
+    })
+  } catch (error) {
+    throw new Error(`无法启动 ${spec.cli} CLI：${readableError(error)}`)
+  }
+
+  const id = randomUUID()
+  let settled = false
+  let timedOut = false
+  let aborted = false
+  let cancelledByDispose = false
+  let stdout = ''
+  let stdoutTruncated = false
+  let stderrTail = ''
+  let resolveResult
+  const result = new Promise((resolve) => { resolveResult = resolve })
+  let killIssued = false
+  let forceTimer
+  let timeoutTimer
+
+  function terminateChild() {
+    if (!child || !child.pid) {
+      try { child.kill?.() } catch {}
+      return
+    }
+    if (process.platform === 'win32') {
+      if (killIssued) return
+      killIssued = true
+      execFile('taskkill', ['/pid', String(child.pid), '/t', '/f'], { windowsHide: true }, (error) => {
+        if (error) {
+          try { child.kill() } catch {}
+        }
+      })
+      return
+    }
+    if (killIssued) return
+    killIssued = true
+    try { child.kill('SIGTERM') } catch {}
+    forceTimer = setTimeout(() => { try { child.kill('SIGKILL') } catch {} }, 2000)
+    forceTimer.unref?.()
+  }
+
+  function finish(code, exitSignal, spawnError) {
+    if (settled) return
+    settled = true
+    if (timeoutTimer) clearTimeout(timeoutTimer)
+    if (forceTimer) clearTimeout(forceTimer)
+    if (signal) signal.removeEventListener('abort', onAbort)
+    if (spawnError) {
+      resolveResult({
+        output: [],
+        stopReason: 'error',
+        diagnostic: truncateUtf8(`启动 ${spec.cli} CLI 失败：${readableError(spawnError)}`, 4000),
+      })
+      return
+    }
+    if (aborted || cancelledByDispose) {
+      resolveResult({
+        output: [],
+        stopReason: 'aborted',
+        diagnostic: truncateUtf8('CLI 任务已取消。', 4000),
+      })
+      return
+    }
+    if (timedOut) {
+      resolveResult({
+        output: [],
+        stopReason: 'error',
+        diagnostic: truncateUtf8(`${spec.cli} CLI 执行超时（${Math.round(timeoutMs / 1000)} 秒）。`, 4000),
+      })
+      return
+    }
+    const parsed = invocation.outputKind === 'kimi-stream-json'
+      ? parseKimiStreamOutput(stdout)
+      : parseMinimaxJsonOutput(stdout)
+    const exitInfo = typeof code === 'number' ? `退出码 ${code}` : `终止信号 ${exitSignal || 'unknown'}`
+    if (code !== 0) {
+      resolveResult({
+        output: parsed.ok ? [{ type: 'text', text: parsed.text }] : [],
+        stopReason: 'error',
+        diagnostic: truncateUtf8(`${spec.cli} CLI 执行失败（${exitInfo}）。${stderrTail.trim() ? `\n${stderrTail.trim()}` : ''}`, 4000),
+      })
+      return
+    }
+    if (!parsed.ok) {
+      const extra = stdoutTruncated ? ' CLI 输出过大，已截断解析。' : ''
+      resolveResult({
+        output: [],
+        stopReason: 'error',
+        diagnostic: truncateUtf8(`${parsed.error}${extra}${stderrTail.trim() ? `\n${stderrTail.trim()}` : ''}`, 4000),
+      })
+      return
+    }
+    resolveResult({ output: [{ type: 'text', text: parsed.text }], stopReason: 'completed' })
+  }
+
+  const onAbort = () => {
+    aborted = true
+    terminateChild()
+  }
+  if (signal) {
+    signal.addEventListener('abort', onAbort, { once: true })
+    if (signal.aborted) onAbort()
+  }
+  child.stdout?.setEncoding?.('utf8')
+  child.stderr?.setEncoding?.('utf8')
+  child.stdout?.on('data', (chunk) => {
+    if (stdout.length >= CLI_OUTPUT_LIMIT) {
+      stdoutTruncated = true
+      return
+    }
+    const next = String(chunk)
+    if (stdout.length + next.length > CLI_OUTPUT_LIMIT) {
+      stdoutTruncated = true
+      stdout += next.slice(0, CLI_OUTPUT_LIMIT - stdout.length)
+    } else {
+      stdout += next
+    }
+  })
+  child.stderr?.on('data', (chunk) => {
+    stderrTail = appendTail(stderrTail, String(chunk), CLI_STDERR_LIMIT)
+  })
+  child.on('error', (error) => finish(null, null, error))
+  child.on('close', (code, exitSignal) => finish(code, exitSignal, null))
+  child.stdin?.on('error', () => {})
+  try {
+    child.stdin?.end(invocation.stdin, 'utf8')
+  } catch {}
+
+  timeoutTimer = setTimeout(() => {
+    timedOut = true
+    terminateChild()
+  }, timeoutMs)
+  timeoutTimer.unref?.()
+
+  const run = {
+    id,
+    result,
+    async dispose() {
+      if (!settled) {
+        cancelledByDispose = true
+        terminateChild()
+      }
+      await result.catch(() => undefined)
+    },
+  }
+  return run
+}
+
+/** DSH external subagent provider backed by one CLI role's non-interactive command. */
+export function createCliSubagentProvider({
+  roleId,
+  spec,
+  findCommand = findExecutable,
+  spawnCommand = spawnResolvedCommand,
+  env = process.env,
+  platform = process.platform,
+}) {
+  const command = spec.cli === 'kimi' ? 'kimi' : 'mcode'
+  return {
+    name: cliProviderName(roleId),
+    inheritsParentContext: false,
+    capabilities: {
+      agentOptions: false,
+      agentPreset: false,
+      outputSchema: false,
+      depthLimit: false,
+    },
+    async start(request) {
+      const executable = findCommand(command, { platform, env })
+      if (!executable) throw new Error(`未找到 ${command} CLI，无法启动 ${roleId} 角色。`)
+      const task = (request.prompt || [])
+        .map((block) => block && block.type === 'text' && typeof block.text === 'string' ? block.text : '')
+        .filter(Boolean)
+        .join('\n\n')
+      return runCliAgent({
+        roleId,
+        spec,
+        task,
+        cwd: request.cwd,
+        signal: request.signal,
+        executable,
+        spawnCommand,
+        env,
+        timeoutMs: spec.timeoutMs || CLI_DEFAULT_TIMEOUT_MS,
+      })
+    },
+  }
+}
+
 function makeDelegateTool(ctx, definitions, state) {
   const roles = DELEGATE_ROLES.map((id) => `${id}（${definitions[id].label}）`).join('、')
   const parameters = {
@@ -311,7 +784,7 @@ function makeDelegateTool(ctx, definitions, state) {
       },
       task: {
         type: 'string',
-        description: '完整、自包含的任务书。worker 只能看到这份文字以及它自己的 DSH 系统提示/工具；写明目标、背景、路径、接口、限制、验收标准和回报格式。',
+        description: '完整、自包含的任务书。worker 只能看到这份文字以及它自己的系统提示/工具（DSH 子会话或独立 CLI Agent）；写明目标、背景、路径、接口、限制、验收标准和回报格式。',
       },
       name: {
         type: 'string',
@@ -334,7 +807,7 @@ function makeDelegateTool(ctx, definitions, state) {
   }
   return {
     name: DELEGATE_TOOL,
-    description: `把一项完整任务按角色委派给使用固定模型的独立 DSH 子会话。role 可为 ${DELEGATE_ROLES.join(' / ')}：executor 执行代码，reviewer 审核，designer 负责前端设计，video 负责视频产出。此工具只能由总指挥（顶层会话）调用；worker 看不到当前对话，只会收到 task 文本。完成后系统会送来结果，不需要轮询。`,
+    description: `把一项完整任务按角色交给独立的专家 worker。executor 使用 DSH 原生子会话；reviewer 使用 Kimi Code CLI（k3.2-flash），designer/video 使用 MiniMax Code CLI，让它们用自己的 Agent 工具在共享工作区工作。role 可为 ${DELEGATE_ROLES.join(' / ')}。此工具只能由总指挥（顶层会话）调用；worker 看不到当前对话，只会收到 task 文本。完成后系统会送来结果，不需要轮询。`,
     parameters,
     output: {
       schema: outputSchema,
@@ -360,26 +833,38 @@ function makeDelegateTool(ctx, definitions, state) {
         role = state.roles[args.role]
       }
       if (!role || !role.available) {
-        throw new Error(`角色 ${args.role} 尚未就绪：${role ? role.reason : '模型路由未解析'}。请先在 DSH 的模型设置中配置对应模型。`)
+        throw new Error(`角色 ${args.role} 尚未就绪：${role ? role.reason : '模型路由或 CLI 未解析'}。`)
       }
-      const agentOptions = { provider: role.provider, model: role.model }
-      if (role.reasoningEffort) agentOptions.reasoningEffort = role.reasoningEffort
-      const request = {
-        provider: 'spawn',
-        label: args.description,
-        prompt: [{ type: 'text', text: args.task }],
-        parent,
-        agentOptions,
-        maxDepth: 1,
-        signal: exec.signal,
-        delivery: 'parent',
-      }
+      const isCli = role.transport === 'cli'
+      const request = isCli
+        ? {
+            provider: role.subagentProvider,
+            label: args.description,
+            prompt: [{ type: 'text', text: args.task }],
+            parent,
+            signal: exec.signal,
+            delivery: 'parent',
+          }
+        : {
+            provider: 'spawn',
+            label: args.description,
+            prompt: [{ type: 'text', text: args.task }],
+            parent,
+            agentOptions: {
+              provider: role.provider,
+              model: role.model,
+              ...(role.reasoningEffort ? { reasoningEffort: role.reasoningEffort } : {}),
+            },
+            maxDepth: 1,
+            signal: exec.signal,
+            delivery: 'parent',
+          }
       if (args.name) request.name = args.name
       let started
       try {
         started = await ctx.subagents.startActivation(request)
       } catch (error) {
-        throw new Error(`委派给 ${args.role} 失败：${readableError(error)}`)
+        throw new Error(`委派给 ${args.role}（${isCli ? role.providerName : 'DSH 原生子代理'}）失败：${readableError(error)}`)
       }
       return {
         kind: 'activation',
@@ -396,7 +881,7 @@ function makeDelegateTool(ctx, definitions, state) {
     try {
       await state.refresh()
     } catch (error) {
-      throw new Error(`读取 DSH 模型目录失败：${readableError(error)}`)
+      throw new Error(`刷新模型/CLI 可用性失败：${readableError(error)}`)
     }
   }
 }
@@ -581,7 +1066,10 @@ async function runWindowsClientProbe() {
 export async function detectLocalEnvironment({
   platform = process.platform,
   runWindowsProbe = runWindowsClientProbe,
+  env = process.env,
+  exists = existsSync,
 } = {}) {
+  const cli = detectCliAgents({ platform, env, exists })
   if (platform !== 'win32') {
     return {
       platform,
@@ -590,6 +1078,7 @@ export async function detectLocalEnvironment({
         kimi: unavailableClient(),
         minimax: unavailableClient(),
       },
+      cli,
     }
   }
 
@@ -605,6 +1094,7 @@ export async function detectLocalEnvironment({
       kimi: normalizeDetectedClient(raw.clients.kimi),
       minimax: normalizeDetectedClient(raw.clients.minimax),
     },
+    cli,
   }
 }
 
@@ -617,9 +1107,13 @@ export async function apply(ctx, rawConfig = {}, options = {}) {
   const detectEnvironment = typeof options.detectLocalEnvironment === 'function'
     ? options.detectLocalEnvironment
     : detectLocalEnvironment
+  const detectCli = typeof options.detectCliAgents === 'function'
+    ? options.detectCliAgents
+    : detectCliAgents
   const state = {
     definitions,
     catalog: [],
+    cli: {},
     roles: {},
     disposed: false,
     refresh: undefined,
@@ -628,9 +1122,11 @@ export async function apply(ctx, rawConfig = {}, options = {}) {
   state.refresh = async function refresh() {
     const seq = ++refreshSeq
     const catalog = await discoverCatalog(ctx.llm)
-    const roles = resolveRoles(definitions, catalog)
+    const cli = await detectCli()
+    const roles = resolveRoles(definitions, catalog, cli)
     if (state.disposed || seq !== refreshSeq) return
     state.catalog = catalog
+    state.cli = cli
     state.roles = roles
   }
   try {
@@ -736,6 +1232,23 @@ export async function apply(ctx, rawConfig = {}, options = {}) {
     state.refresh().catch((error) => log('warn', 'catalog refresh failed:', readableError(error)))
   })
 
+  for (const roleId of DELEGATE_ROLES) {
+    const spec = definitions[roleId]
+    if (spec.transport !== 'cli') continue
+    const provider = createCliSubagentProvider({
+      roleId,
+      spec,
+      ...(typeof options.cliFindCommand === 'function' ? { findCommand: options.cliFindCommand } : {}),
+      ...(typeof options.cliSpawnCommand === 'function' ? { spawnCommand: options.cliSpawnCommand } : {}),
+      ...(options.cliEnv ? { env: options.cliEnv } : {}),
+      ...(options.cliPlatform ? { platform: options.cliPlatform } : {}),
+    })
+    ctx.effect(
+      () => ctx.subagents.registerProvider(provider),
+      `chllm-sota: ${roleId} CLI subagent provider`,
+    )
+  }
+
   ctx.effect(() => () => {
     state.disposed = true
     refreshSeq += 1
@@ -765,6 +1278,7 @@ export async function apply(ctx, rawConfig = {}, options = {}) {
             enabled: !state.disposed,
             updatedAt: new Date().toISOString(),
             roles: state.roles,
+            cli: state.cli,
             integrations: inspectIntegrations(ctx.tools),
           })
         })()
@@ -782,12 +1296,13 @@ export async function apply(ctx, rawConfig = {}, options = {}) {
         return (async () => {
           try {
             const environment = await detectEnvironment()
+            const cli = environment && environment.cli ? environment.cli : await detectCli()
             writeJson(res, 200, {
               ok: true,
               plugin: PLUGIN_NAME,
               version: PLUGIN_VERSION,
               updatedAt: new Date().toISOString(),
-              environment,
+              environment: { ...environment, cli },
             })
           } catch (error) {
             log('warn', 'environment detection failed:', readableError(error))

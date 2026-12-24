@@ -1,6 +1,6 @@
 {
   "meta": {
     "title": "Multi-model collaboration",
-    "description": "Routes new conversations to a Kimi commander who delegates to DeepSeek and MiniMax worker roles, with live model-route and plugin configuration checks on this page."
+    "description": "Routes new conversations to a Kimi K3.1 Pro commander who delegates to DeepSeek V4.1 Flash and to the Kimi K3.2 Flash and MiniMax CLI agents, with live model-route, CLI, and local client checks."
   }
 }
