@@ -1,6 +1,6 @@
 {
   "meta": {
     "title": "多模型协作",
-    "description": "开启后由 Kimi K3.1 Pro 总指挥，DeepSeek V4.1 Flash 执行，Kimi K3.2 Flash 与 MiniMax 通过各自 CLI Agent 分工；页面可实时检测模型路由、CLI 和本机客户端。"
+    "description": "默认由 DeepSeek V4.1 Flash 先澄清需求，Kimi K3.1 Pro 负责规划管理，DeepSeek 与 MiniMax M4 并行承担后端/前端，Kimi K3.2 Flash 审核并直接反馈总指挥。可在“工作流选择”中自由编排协作阵容，页面可实时检测模型路由、CLI 和本机客户端。"
   }
 }

@@ -1,6 +1,6 @@
 {
   "meta": {
     "title": "Multi-model collaboration",
-    "description": "Routes new conversations to a Kimi K3.1 Pro commander who delegates to DeepSeek V4.1 Flash and to the Kimi K3.2 Flash and MiniMax CLI agents, with live model-route, CLI, and local client checks."
+    "description": "By default, DeepSeek V4.1 Flash clarifies requirements, Kimi K3.1 Pro plans and leads, DeepSeek and MiniMax M4 build backend and frontend in parallel, and Kimi K3.2 Flash reviews directly back to the lead. A Workflow studio lets you compose your own team, with live model-route, CLI, and local client checks."
   }
 }

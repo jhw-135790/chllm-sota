@@ -1,8 +1,8 @@
 {
   "name": "@local/chllm-sota",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "private": true,
-  "description": "DSH 多模型协作插件：Kimi K3.1 Pro 总指挥、DeepSeek V4.1 Flash 执行，Kimi K3.2 Flash 与 MiniMax 通过各自 CLI Agent 审核或设计视频，千问生图复用 dsh-image-gen",
+  "description": "DSH 多模型协作插件：默认由 DeepSeek V4.1 Flash 先澄清需求，Kimi K3.1 Pro 总指挥，DeepSeek 做后端、MiniMax 做前端并轨推进，Kimi K3.2 Flash 审核回总指挥；支持在“工作流选择”中自由编排 AI 团队",
   "type": "module",
   "exports": {
     ".": "./index.js",

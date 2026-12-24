@@ -7,6 +7,7 @@ window.__ModuleLoader__.load({
     const DEFAULT_ITEM_ID = "kimi";
     const STATUS_URL = "/plugins/chllm-sota/status";
     const INITIALIZE_URL = "/plugins/chllm-sota/initialize";
+    const WORKFLOWS_URL = "/plugins/chllm-sota/workflows";
     const ROLE_GROUPS = {
       kimi: ["commander", "reviewer"],
       deepseek: ["executor"],
@@ -170,8 +171,238 @@ window.__ModuleLoader__.load({
       }
     };
 
+    const workflowDictionaries = {
+      zh: {
+        "workflow": "工作流选择",
+        "workflow.sub": "自由编排你的 AI 团队",
+        "workflow.kicker": "WORKFLOW STUDIO",
+        "workflow.heroTitle": "让合适的模型，站到合适的位置。",
+        "workflow.heroIntro": "从默认的「标准协作」开始，也可以拆开重排。你定义角色、模型与节奏，总指挥负责让整个团队协同运转。",
+        "workflow.activeNow": "当前默认",
+        "workflow.activeHint": "新会话将使用它开场",
+        "workflow.loading": "正在载入工作流…",
+        "workflow.loadError": "无法读取工作流列表",
+        "workflow.retry": "重试",
+        "workflow.errorDefault": "操作失败，请重试。",
+        "workflow.libraryKicker": "剧本库",
+        "workflow.libraryTitle": "选择一个起点",
+        "workflow.new": "从零编排",
+        "workflow.builtinGroup": "内置",
+        "workflow.customGroup": "我的自定义",
+        "workflow.customEmpty": "还没有自定义工作流。复制一个预设，拆开重排，就会出现在这里。",
+        "workflow.defaultBadge": "默认",
+        "workflow.currentBadge": "当前",
+        "workflow.customBadge": "自定义",
+        "workflow.ready": "就绪",
+        "workflow.issueCount": "{count} 项未就绪",
+        "workflow.workflowCount": "{count} 套工作流",
+        "workflow.reset": "恢复默认",
+        "workflow.resetTitle": "恢复默认工作流？",
+        "workflow.resetBody": "这会清空全部自定义工作流，并把默认工作流切回「标准协作」。已经开始的会话不会受影响。",
+        "workflow.confirmReset": "恢复默认",
+        "workflow.cancel": "取消",
+        "workflow.previewEyebrow": "预览",
+        "workflow.editEyebrow": "编排中",
+        "workflow.copyOf": "基于「{name}」",
+        "workflow.edit": "编辑",
+        "workflow.copyEdit": "复制并编辑",
+        "workflow.delete": "删除",
+        "workflow.apply": "应用此工作流",
+        "workflow.applied": "已应用",
+        "workflow.applyAndStart": "应用并新建对话",
+        "workflow.saveApply": "保存并应用",
+        "workflow.saveOnly": "仅保存",
+        "workflow.saving": "保存中…",
+        "workflow.applying": "应用…",
+        "workflow.starting": "准备新对话…",
+        "workflow.startFallback": "已应用，请点击 DSH 的「新会话」开始。",
+        "workflow.scopeNote": "切换工作流会作用于还没开始的新会话；已经开始的项目会保留它们原来的工作组。",
+        "workflow.editHint": "修改会先在本地预览，只有保存后才会生效。",
+        "workflow.nameLabel": "工作流名称",
+        "workflow.namePlaceholder": "给这套工作流起个名字",
+        "workflow.nameRequired": "请先填写工作流名称。",
+        "workflow.taglineLabel": "一句话简介",
+        "workflow.taglinePlaceholder": "用一句话说明它适合什么场景",
+        "workflow.descriptionLabel": "给团队的说明（可选）",
+        "workflow.descriptionPlaceholder": "补充适用场景、目标或约定",
+        "workflow.customPromptLabel": "调度指令补充（可选）",
+        "workflow.customPromptHint": "会附加到需求澄清和总指挥的系统提示词中。",
+        "workflow.customPromptPlaceholder": "例如：优先保证移动端体验；接口先写契约测试；每轮修改都要说明验证方式。",
+        "workflow.newName": "我的自定义工作流",
+        "workflow.newTagline": "由你亲自编排的协作阵容",
+        "workflow.newDescription": "从零开始，按你的项目需要安排每一个角色。",
+        "workflow.copyNameSuffix": "（自定义）",
+        "workflow.stageRequirements": "需求澄清",
+        "workflow.stagePlanning": "规划与管理",
+        "workflow.stageBuild": "并行实施",
+        "workflow.stageBuildSeq": "分步实施",
+        "workflow.stageReview": "独立审查",
+        "workflow.stageVideo": "视频生成",
+        "workflow.stageDescRequirements": "先和用户把需求聊清楚，确认后交接给总指挥。",
+        "workflow.stageDescRequirementsOff": "跳过独立的需求澄清；总指挥会按需要自行确认。",
+        "workflow.stageDescPlanning": "拆解任务、制定计划、收发任务，并对最终交付负责。",
+        "workflow.stageDescBuild": "总指挥在同一轮里，把前端与后端任务一起发出去。",
+        "workflow.stageDescBuildSeq": "前后端任务按依赖顺序逐个安排。",
+        "workflow.stageDescReview": "独立审查实现、测试证据与风险，意见直接回到总指挥。",
+        "workflow.stageDescReviewOff": "未启用独立审查；交付前由总指挥自行检查。",
+        "workflow.stageDescVideo": "可选的视频生成与动效产出。",
+        "workflow.stageDescVideoOff": "未启用视频生成。",
+        "workflow.handoffHint": "用户确认后交接给总指挥",
+        "workflow.parallel": "前后端同时开工",
+        "workflow.parallelOn": "同一轮并行",
+        "workflow.parallelOff": "按依赖顺序",
+        "workflow.self": "总指挥兼任",
+        "workflow.off": "未启用",
+        "workflow.offHint": "这个角色不参与当前工作流。",
+        "workflow.selfHint": "由总指挥亲自负责，不额外派出 worker。",
+        "workflow.dshNative": "DSH 原生",
+        "workflow.cliAgent": "CLI Agent",
+        "workflow.notReady": "未就绪",
+        "workflow.notReadyShort": "未就绪",
+        "workflow.changeRole": "更换角色",
+        "workflow.reviewLoop": "审核意见直接反馈给总指挥，由总指挥安排修复与复审。",
+        "workflow.reviewSelfNote": "交付前由总指挥亲自审查。",
+        "workflow.flowLabel": "工作流阶段",
+        "workflow.readinessWarning": "有角色暂未就绪",
+        "workflow.laneBackend": "后端实现",
+        "workflow.laneFrontend": "前端实现",
+        "workflow.promptTitle": "调度提示词",
+        "workflow.promptDesc": "后端实际发给模型的系统指令，会随可用性刷新。",
+        "workflow.promptRequirementsTab": "需求澄清阶段",
+        "workflow.promptLeadTab": "总指挥阶段",
+        "workflow.promptLoading": "正在生成提示词…",
+        "workflow.promptUnavailable": "暂无提示词预览。",
+        "workflow.unsavedTitle": "放弃未保存的修改？",
+        "workflow.unsavedBody": "当前编排还没有保存，切换后修改会丢失。",
+        "workflow.discard": "放弃并切换",
+        "workflow.deleteTitle": "删除这个自定义工作流？",
+        "workflow.deleteBody": "它会从剧本库中移除。已经开始的会话仍会保留自己的协作方式。",
+        "workflow.confirmDelete": "删除",
+        "workflow.deleteOk": "已删除自定义工作流。",
+        "workflow.applyOk": "已应用「{name}」。新会话将用它开场。",
+        "workflow.saveOk": "已保存并应用「{name}」。",
+        "workflow.saveOnlyOk": "已保存「{name}」。需要时再应用即可。",
+        "workflow.resetOk": "已恢复默认工作流。"
+      },
+      en: {
+        "workflow": "Workflow studio",
+        "workflow.sub": "Compose your AI team",
+        "workflow.kicker": "WORKFLOW STUDIO",
+        "workflow.heroTitle": "Put every model in the right seat.",
+        "workflow.heroIntro": "Start from the default Standard collaboration or remix it. You set the roles, models, and rhythm; the lead keeps the team in sync.",
+        "workflow.activeNow": "Active default",
+        "workflow.activeHint": "New sessions start with this workflow",
+        "workflow.loading": "Loading workflows…",
+        "workflow.loadError": "Could not load workflows",
+        "workflow.retry": "Try again",
+        "workflow.errorDefault": "Something went wrong. Please try again.",
+        "workflow.libraryKicker": "Playbook library",
+        "workflow.libraryTitle": "Pick a starting point",
+        "workflow.new": "Start from scratch",
+        "workflow.builtinGroup": "Curated",
+        "workflow.customGroup": "My workflows",
+        "workflow.customEmpty": "No custom workflows yet. Copy a preset and remix it to see it here.",
+        "workflow.defaultBadge": "Default",
+        "workflow.currentBadge": "Active",
+        "workflow.customBadge": "Custom",
+        "workflow.ready": "Ready",
+        "workflow.issueCount": "{count} not ready",
+        "workflow.workflowCount": "{count} workflows",
+        "workflow.reset": "Reset to default",
+        "workflow.resetTitle": "Reset to the default workflow?",
+        "workflow.resetBody": "This clears all custom workflows and switches the default back to Standard collaboration. Sessions that already started keep their workflow.",
+        "workflow.confirmReset": "Reset",
+        "workflow.cancel": "Cancel",
+        "workflow.previewEyebrow": "Preview",
+        "workflow.editEyebrow": "Editing",
+        "workflow.copyOf": "Based on “{name}”",
+        "workflow.edit": "Edit",
+        "workflow.copyEdit": "Copy & edit",
+        "workflow.delete": "Delete",
+        "workflow.apply": "Use this workflow",
+        "workflow.applied": "Active",
+        "workflow.applyAndStart": "Apply & new chat",
+        "workflow.saveApply": "Save & apply",
+        "workflow.saveOnly": "Save only",
+        "workflow.saving": "Saving…",
+        "workflow.applying": "Applying…",
+        "workflow.starting": "Opening new chat…",
+        "workflow.startFallback": "Applied. Click New session in DSH to start.",
+        "workflow.scopeNote": "Switching applies to new sessions that have not started; sessions already underway keep their workflow.",
+        "workflow.editHint": "Changes preview locally; nothing is saved until you save.",
+        "workflow.nameLabel": "Workflow name",
+        "workflow.namePlaceholder": "Name this workflow",
+        "workflow.nameRequired": "Give this workflow a name first.",
+        "workflow.taglineLabel": "One-line intro",
+        "workflow.taglinePlaceholder": "What is this workflow best for?",
+        "workflow.descriptionLabel": "Team notes (optional)",
+        "workflow.descriptionPlaceholder": "Add context, goals or conventions",
+        "workflow.customPromptLabel": "Extra instructions (optional)",
+        "workflow.customPromptHint": "Appended to both the requirements and lead prompts.",
+        "workflow.customPromptPlaceholder": "e.g. prioritize mobile UX; write contract tests first; explain how each change was verified.",
+        "workflow.newName": "My custom workflow",
+        "workflow.newTagline": "A team composed by you",
+        "workflow.newDescription": "Start from scratch and arrange every role around your project.",
+        "workflow.copyNameSuffix": " (custom)",
+        "workflow.stageRequirements": "Requirements",
+        "workflow.stagePlanning": "Plan & lead",
+        "workflow.stageBuild": "Build in parallel",
+        "workflow.stageBuildSeq": "Build in sequence",
+        "workflow.stageReview": "Independent review",
+        "workflow.stageVideo": "Video",
+        "workflow.stageDescRequirements": "Clarify requirements with the user, then hand over to the lead.",
+        "workflow.stageDescRequirementsOff": "No separate requirements phase; the lead checks requirements as needed.",
+        "workflow.stageDescPlanning": "Break down the work, plan, dispatch tasks, and own final delivery.",
+        "workflow.stageDescBuild": "The lead launches frontend and backend tasks in the same round.",
+        "workflow.stageDescBuildSeq": "Frontend and backend tasks are scheduled in dependency order.",
+        "workflow.stageDescReview": "Independent review of implementation, tests, and risks; findings go straight to the lead.",
+        "workflow.stageDescReviewOff": "No separate reviewer; the lead checks the result before delivery.",
+        "workflow.stageDescVideo": "Optional video and motion deliverables.",
+        "workflow.stageDescVideoOff": "Video generation is off.",
+        "workflow.handoffHint": "Hands off to the lead after user confirmation",
+        "workflow.parallel": "Frontend & backend together",
+        "workflow.parallelOn": "Parallel in one round",
+        "workflow.parallelOff": "By dependency order",
+        "workflow.self": "Handled by the lead",
+        "workflow.off": "Off",
+        "workflow.offHint": "This role does not take part in this workflow.",
+        "workflow.selfHint": "Handled directly by the lead without an extra worker.",
+        "workflow.dshNative": "Native DSH",
+        "workflow.cliAgent": "CLI agent",
+        "workflow.notReady": "Not ready",
+        "workflow.notReadyShort": "Not ready",
+        "workflow.changeRole": "Change role",
+        "workflow.reviewLoop": "Review findings go directly to the lead, who assigns fixes and re-review.",
+        "workflow.reviewSelfNote": "The lead reviews the work before delivery.",
+        "workflow.flowLabel": "Workflow phases",
+        "workflow.readinessWarning": "Some roles are not ready yet",
+        "workflow.laneBackend": "Backend",
+        "workflow.laneFrontend": "Frontend",
+        "workflow.promptTitle": "Orchestration prompt",
+        "workflow.promptDesc": "The real system instructions sent to the models, refreshed with availability.",
+        "workflow.promptRequirementsTab": "Requirements phase",
+        "workflow.promptLeadTab": "Lead phase",
+        "workflow.promptLoading": "Generating prompt…",
+        "workflow.promptUnavailable": "No prompt preview yet.",
+        "workflow.unsavedTitle": "Discard unsaved changes?",
+        "workflow.unsavedBody": "This composition has not been saved; switching will lose your edits.",
+        "workflow.discard": "Discard & switch",
+        "workflow.deleteTitle": "Delete this custom workflow?",
+        "workflow.deleteBody": "It will be removed from the library. Sessions already underway keep their own workflow.",
+        "workflow.confirmDelete": "Delete",
+        "workflow.deleteOk": "Custom workflow deleted.",
+        "workflow.applyOk": "Applied “{name}”. New sessions will start with it.",
+        "workflow.saveOk": "Saved and applied “{name}”.",
+        "workflow.saveOnlyOk": "Saved “{name}”. Apply it whenever you are ready.",
+        "workflow.resetOk": "Default workflow restored."
+      }
+    };
+    Object.assign(dictionaries.zh, workflowDictionaries.zh);
+    Object.assign(dictionaries.en, workflowDictionaries.en);
+
     // 角色配色与目标模型；配置检测在页面打开后由 Host 的只读状态接口填充。
     const DEFAULT_THEME = { accent: "#5b63d8", soft: "#eef0ff" };
+    const WORKFLOW_THEME = { accent: "#6366f1", soft: "#eef0ff" };
 
     const CHARACTERS = {
       kimi: {
@@ -211,6 +442,7 @@ window.__ModuleLoader__.load({
 
     const navigationItems = [
       { id: "intro", key: "intro", theme: DEFAULT_THEME },
+      { id: "workflow", key: "workflow", theme: WORKFLOW_THEME },
       { id: "kimi", key: "kimi", theme: CHARACTERS.kimi },
       { id: "deepseek", key: "deepseek", theme: CHARACTERS.deepseek },
       { id: "minimax", key: "minimax", theme: CHARACTERS.minimax }
@@ -223,7 +455,24 @@ window.__ModuleLoader__.load({
       ],
       intro: ["M4 5h16v14H4z", "M8 9h8", "M8 13h5"],
       refresh: ["M20 12a8 8 0 1 1-2.6-5.9", "M20 4v4h-4"],
-      close: ["M6 6l12 12", "M18 6L6 18"]
+      close: ["M6 6l12 12", "M18 6L6 18"],
+      workflow: [
+        "M12 3.5a2 2 0 1 0 0 4 2 2 0 0 0 0-4z",
+        "M6.2 16.5a2 2 0 1 0 0 4 2 2 0 0 0 0-4z",
+        "M17.8 16.5a2 2 0 1 0 0 4 2 2 0 0 0 0-4z",
+        "M12 7.5v3a2 2 0 0 1-2 2H8a2 2 0 0 0-2 2v2",
+        "M12 7.5v3a2 2 0 0 0 2 2h2a2 2 0 0 1 2 2v2"
+      ],
+      plus: ["M12 5v14", "M5 12h14"],
+      chevron: ["M6 9l6 6 6-6"],
+      check: ["M5 12.5l4.5 4.5L19 7"],
+      play: ["M8 5l11 7-11 7V5z"],
+      arrowRight: ["M5 12h14", "M13 6l6 6-6 6"],
+      copy: ["M8 8h11v11H8z", "M5 16V5h11"],
+      edit: ["M4 20h4L19 9l-4-4L4 16v4z", "M13.5 6.5l4 4"],
+      trash: ["M5 7h14", "M9 7V4h6v3", "M7 7l1 13h8l1-13", "M10 11v5", "M14 11v5"],
+      warn: ["M12 4l9 16H3L12 4z", "M12 10v5", "M12 17h.01"],
+      info: ["M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18z", "M12 11v6", "M12 7h.01"]
     };
 
     const css = `
@@ -905,6 +1154,1667 @@ window.__ModuleLoader__.load({
           padding: 16px;
         }
       }
+      /* ── Workflow studio ───────────────────────────────────────────── */
+      .chllm-sota-page {
+        --wf-accent: var(--p-accent);
+        --wf-accent-strong: #4f46e5;
+        --wf-chip-bg: color-mix(in srgb, var(--p-accent) 11%, var(--p-card));
+        --wf-chip-border: color-mix(in srgb, var(--p-accent) 24%, var(--p-line));
+        --wf-soft: color-mix(in srgb, var(--p-accent) 4%, var(--p-card));
+        --wf-green: #16a34a;
+        --wf-amber: #d97706;
+        --wf-red: #dc2626;
+        --wf-shadow: 0 18px 50px -30px rgba(40, 45, 80, 0.38);
+      }
+
+      @media (prefers-color-scheme: dark) {
+        .chllm-sota-page {
+          --wf-accent-strong: #c7d2fe;
+          --wf-green: #4ade80;
+          --wf-amber: #fbbf24;
+          --wf-red: #f87171;
+          --wf-shadow: 0 18px 50px -30px rgba(0, 0, 0, 0.5);
+        }
+      }
+
+      .chllm-sota-nav-icon.is-workflow {
+        color: #fff;
+        background: linear-gradient(135deg, #6366f1, #8b5cf6);
+        box-shadow: 0 6px 16px rgba(99, 102, 241, 0.3);
+      }
+
+      .chllm-sota-workflow {
+        container-type: inline-size;
+        display: flex;
+        flex-direction: column;
+        gap: 16px;
+        width: 100%;
+        max-width: 1120px;
+        margin: 0 auto;
+        padding-bottom: 24px;
+        color: var(--p-text);
+      }
+
+      .chllm-sota-workflow .wf-hero {
+        position: relative;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 20px;
+        overflow: hidden;
+        padding: 25px 27px;
+        background: linear-gradient(125deg, #ffffff 0%, #f7f5ff 48%, #eef3ff 100%);
+        border: 1px solid var(--p-line);
+        border-radius: 26px;
+        box-shadow: var(--wf-shadow);
+      }
+
+      .chllm-sota-workflow .wf-hero::before {
+        position: absolute;
+        top: -180px;
+        right: -100px;
+        width: 360px;
+        height: 360px;
+        pointer-events: none;
+        content: "";
+        background: radial-gradient(circle, rgba(99, 102, 241, 0.22), transparent 66%);
+        border-radius: 50%;
+      }
+
+      .chllm-sota-workflow .wf-hero::after {
+        position: absolute;
+        bottom: -230px;
+        left: 30%;
+        width: 420px;
+        height: 300px;
+        pointer-events: none;
+        content: "";
+        background: radial-gradient(ellipse, rgba(236, 72, 153, 0.1), transparent 68%);
+        border-radius: 50%;
+      }
+
+      @media (prefers-color-scheme: dark) {
+        .chllm-sota-workflow .wf-hero {
+          background: linear-gradient(125deg, #1b1e29 0%, #242039 55%, #1c2942 100%);
+        }
+      }
+
+      .chllm-sota-workflow .wf-hero-copy {
+        position: relative;
+        z-index: 1;
+        flex: 1 1 480px;
+        min-width: 0;
+      }
+
+      .chllm-sota-workflow .wf-kicker {
+        display: inline-flex;
+        align-items: center;
+        gap: 8px;
+        color: var(--wf-accent-strong);
+        font-size: 10.5px;
+        font-weight: 800;
+        letter-spacing: 0.18em;
+      }
+
+      .chllm-sota-workflow .wf-kicker-dot {
+        width: 7px;
+        height: 7px;
+        background: linear-gradient(135deg, #6366f1, #ec4899);
+        border-radius: 50%;
+        box-shadow: 0 0 0 4px rgba(99, 102, 241, 0.13);
+      }
+
+      .chllm-sota-workflow .wf-hero-title {
+        margin: 9px 0 7px;
+        color: var(--p-text);
+        font-size: clamp(25px, 3.1vw, 35px);
+        font-weight: 800;
+        line-height: 1.2;
+        letter-spacing: -0.03em;
+      }
+
+      .chllm-sota-workflow .wf-hero-intro {
+        max-width: 640px;
+        margin: 0;
+        color: var(--p-muted);
+        font-size: 13.5px;
+        line-height: 1.72;
+      }
+
+      .chllm-sota-workflow .wf-hero-meta {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 8px 12px;
+        margin-top: 15px;
+      }
+
+      .chllm-sota-workflow .wf-active-pill {
+        display: inline-flex;
+        align-items: center;
+        gap: 7px;
+        max-width: 100%;
+        padding: 6px 11px;
+        color: var(--wf-accent-strong);
+        font-size: 12px;
+        background: var(--wf-chip-bg);
+        border: 1px solid var(--wf-chip-border);
+        border-radius: 999px;
+      }
+
+      .chllm-sota-workflow .wf-active-pill strong {
+        overflow: hidden;
+        font-weight: 700;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
+
+      .chllm-sota-workflow .wf-active-dot {
+        flex: 0 0 7px;
+        width: 7px;
+        height: 7px;
+        background: var(--wf-green);
+        border-radius: 50%;
+        box-shadow: 0 0 0 3px color-mix(in srgb, var(--wf-green) 18%, transparent);
+      }
+
+      .chllm-sota-workflow .wf-active-label {
+        opacity: 0.72;
+        font-weight: 600;
+      }
+
+      .chllm-sota-workflow .wf-hero-caption {
+        color: var(--p-muted);
+        font-size: 11.5px;
+      }
+
+      .chllm-sota-workflow .wf-orbit {
+        position: relative;
+        flex: 0 0 196px;
+        width: 196px;
+        height: 160px;
+        margin-right: 4px;
+      }
+
+      .chllm-sota-workflow .wf-orbit-ring {
+        position: absolute;
+        inset: 11px 14px;
+        border: 1px dashed color-mix(in srgb, var(--p-accent) 28%, var(--p-line));
+        border-radius: 50%;
+        animation: wf-spin 36s linear infinite;
+      }
+
+      .chllm-sota-workflow .wf-orbit-core {
+        position: absolute;
+        top: 50%;
+        left: 50%;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        width: 58px;
+        height: 58px;
+        color: #fff;
+        background: linear-gradient(135deg, #6366f1, #8b5cf6);
+        border-radius: 50%;
+        box-shadow: 0 13px 30px rgba(99, 102, 241, 0.35);
+        transform: translate(-50%, -50%);
+      }
+
+      .chllm-sota-workflow .wf-orbit-avatar {
+        position: absolute;
+        z-index: 1;
+        display: inline-flex;
+        padding: 3px;
+        background: var(--p-card);
+        border: 1px solid var(--p-line);
+        border-radius: 50%;
+        box-shadow: 0 10px 22px rgba(32, 38, 78, 0.16);
+        animation: wf-bob 5.5s ease-in-out infinite;
+      }
+
+      .chllm-sota-workflow .wf-orbit-1 { top: 0; left: 27px; animation-delay: -0.4s; }
+      .chllm-sota-workflow .wf-orbit-2 { top: 19px; right: 2px; animation-delay: -1.8s; }
+      .chllm-sota-workflow .wf-orbit-3 { bottom: 1px; left: 17px; animation-delay: -3.1s; }
+      .chllm-sota-workflow .wf-orbit-4 { right: 12px; bottom: 13px; animation-delay: -4.4s; }
+
+      @keyframes wf-spin {
+        to { transform: rotate(360deg); }
+      }
+
+      @keyframes wf-bob {
+        0%, 100% { transform: translateY(0); }
+        50% { transform: translateY(-4px); }
+      }
+
+      @media (prefers-reduced-motion: reduce) {
+        .chllm-sota-workflow .wf-orbit-ring,
+        .chllm-sota-workflow .wf-orbit-avatar {
+          animation: none;
+        }
+      }
+
+      .chllm-sota-workflow .wf-avatar {
+        display: inline-block;
+        flex: 0 0 auto;
+        object-fit: cover;
+        background: #fff;
+        border-radius: 50%;
+      }
+
+      .chllm-sota-workflow .wf-avatar-empty {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        color: var(--p-muted);
+        background: var(--wf-soft);
+        border: 1px dashed var(--p-line);
+      }
+
+      .chllm-sota-workflow .wf-avatar-stack {
+        display: inline-flex;
+        align-items: center;
+        flex-wrap: nowrap;
+        padding-left: 5px;
+      }
+
+      .chllm-sota-workflow .wf-avatar-stack .wf-avatar,
+      .chllm-sota-workflow .wf-avatar-more {
+        margin-left: -7px;
+        border: 2px solid var(--p-card);
+        box-shadow: 0 2px 7px rgba(30, 35, 70, 0.15);
+      }
+
+      .chllm-sota-workflow .wf-avatar-stack .wf-avatar:first-child {
+        margin-left: 0;
+      }
+
+      .chllm-sota-workflow .wf-avatar-stack .wf-avatar-empty {
+        background: var(--p-card);
+        border: 2px solid var(--p-line);
+      }
+
+      .chllm-sota-workflow .wf-avatar-more {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        flex: 0 0 auto;
+        color: var(--p-muted);
+        font-size: 9.5px;
+        font-weight: 700;
+        background: var(--wf-soft);
+        border-radius: 50%;
+      }
+
+      .chllm-sota-workflow .wf-spinner {
+        display: inline-block;
+        flex: 0 0 auto;
+        width: 18px;
+        height: 18px;
+        border: 2px solid var(--wf-chip-border);
+        border-top-color: var(--p-accent);
+        border-radius: 50%;
+        animation: wf-spin 0.8s linear infinite;
+      }
+
+      .chllm-sota-workflow .wf-spinner-small {
+        width: 13px;
+        height: 13px;
+        border-width: 2px;
+      }
+
+      .chllm-sota-workflow .wf-loading,
+      .chllm-sota-workflow .wf-load-error {
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        gap: 11px;
+        min-height: 320px;
+        padding: 24px;
+        color: var(--p-muted);
+        text-align: center;
+        background: var(--p-card);
+        border: 1px solid var(--p-line);
+        border-radius: 22px;
+      }
+
+      .chllm-sota-workflow .wf-load-error h3 {
+        margin: 0;
+        color: var(--p-text);
+        font-size: 17px;
+      }
+
+      .chllm-sota-workflow .wf-load-error p {
+        max-width: 520px;
+        margin: 0;
+        font-size: 12px;
+        line-height: 1.6;
+        word-break: break-word;
+      }
+
+      .chllm-sota-workflow .wf-load-error-icon {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        width: 48px;
+        height: 48px;
+        color: var(--wf-amber);
+        background: color-mix(in srgb, var(--wf-amber) 10%, var(--p-card));
+        border-radius: 16px;
+      }
+
+      .chllm-sota-workflow .wf-notice {
+        display: flex;
+        align-items: flex-start;
+        gap: 8px;
+        padding: 10px 12px;
+        color: var(--p-text);
+        font-size: 12.5px;
+        line-height: 1.55;
+        background: var(--p-card);
+        border: 1px solid var(--p-line);
+        border-radius: 13px;
+      }
+
+      .chllm-sota-workflow .wf-notice > svg {
+        flex: none;
+        margin-top: 2px;
+      }
+
+      .chllm-sota-workflow .wf-notice.is-ok {
+        background: color-mix(in srgb, var(--wf-green) 9%, var(--p-card));
+        border-color: color-mix(in srgb, var(--wf-green) 26%, var(--p-line));
+      }
+
+      .chllm-sota-workflow .wf-notice.is-ok > svg { color: var(--wf-green); }
+      .chllm-sota-workflow .wf-notice.is-warn { background: color-mix(in srgb, var(--wf-amber) 8%, var(--p-card)); border-color: color-mix(in srgb, var(--wf-amber) 25%, var(--p-line)); }
+      .chllm-sota-workflow .wf-notice.is-warn > svg { color: var(--wf-amber); }
+      .chllm-sota-workflow .wf-notice.is-error { background: color-mix(in srgb, var(--wf-red) 8%, var(--p-card)); border-color: color-mix(in srgb, var(--wf-red) 25%, var(--p-line)); }
+      .chllm-sota-workflow .wf-notice.is-error > svg { color: var(--wf-red); }
+
+      .chllm-sota-workflow .wf-notice-text {
+        flex: 1 1 auto;
+        min-width: 0;
+        word-break: break-word;
+      }
+
+      .chllm-sota-workflow .wf-notice-close {
+        display: inline-flex;
+        flex: none;
+        align-items: center;
+        justify-content: center;
+        padding: 2px;
+        color: var(--p-muted);
+        cursor: pointer;
+        background: transparent;
+        border: 0;
+        border-radius: 50%;
+      }
+
+      .chllm-sota-workflow .wf-layout {
+        display: grid;
+        grid-template-columns: minmax(238px, 282px) minmax(0, 1fr);
+        gap: 16px;
+        align-items: start;
+      }
+
+      .chllm-sota-workflow .wf-library {
+        display: flex;
+        flex-direction: column;
+        gap: 13px;
+        min-width: 0;
+        padding: 16px;
+        background: var(--p-card);
+        border: 1px solid var(--p-line);
+        border-radius: 22px;
+        box-shadow: var(--wf-shadow);
+      }
+
+      .chllm-sota-workflow .wf-library-head {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: flex-start;
+        justify-content: space-between;
+        gap: 8px 10px;
+      }
+
+      .chllm-sota-workflow .wf-section-kicker {
+        display: block;
+        color: var(--p-muted);
+        font-size: 10px;
+        font-weight: 800;
+        letter-spacing: 0.14em;
+      }
+
+      .chllm-sota-workflow .wf-section-title {
+        margin: 4px 0 0;
+        font-size: 18px;
+        font-weight: 800;
+        line-height: 1.35;
+        letter-spacing: -0.02em;
+      }
+
+      .chllm-sota-workflow .wf-new-btn,
+      .chllm-sota-workflow .wf-editing-chip {
+        display: inline-flex;
+        flex: none;
+        align-items: center;
+        gap: 4px;
+        padding: 6px 9px;
+        color: var(--wf-accent-strong);
+        font: inherit;
+        font-size: 11px;
+        font-weight: 700;
+        white-space: nowrap;
+        cursor: pointer;
+        background: var(--wf-chip-bg);
+        border: 1px solid var(--wf-chip-border);
+        border-radius: 999px;
+      }
+
+      .chllm-sota-workflow .wf-new-btn:disabled { cursor: default; opacity: 0.55; }
+      .chllm-sota-workflow .wf-editing-chip { cursor: default; }
+
+      .chllm-sota-workflow .wf-lib-group {
+        display: flex;
+        flex-direction: column;
+        gap: 7px;
+        min-width: 0;
+      }
+
+      .chllm-sota-workflow .wf-lib-group-label {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        padding: 0 2px;
+        color: var(--p-muted);
+        font-size: 10.5px;
+        font-weight: 700;
+        letter-spacing: 0.05em;
+      }
+
+      .chllm-sota-workflow .wf-lib-group-label > span {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        min-width: 18px;
+        height: 16px;
+        padding: 0 5px;
+        color: var(--p-muted);
+        font-size: 9.5px;
+        font-weight: 700;
+        background: color-mix(in srgb, var(--p-text) 5%, var(--p-card));
+        border-radius: 999px;
+      }
+
+      .chllm-sota-workflow .wf-card-grid {
+        display: grid;
+        grid-template-columns: repeat(auto-fill, minmax(min(100%, 210px), 1fr));
+        gap: 9px;
+      }
+
+      .chllm-sota-workflow .wf-card {
+        position: relative;
+        display: flex;
+        flex-direction: column;
+        gap: 4px;
+        min-width: 0;
+        padding: 10px 11px 10px;
+        color: inherit;
+        font: inherit;
+        text-align: left;
+        cursor: pointer;
+        background: var(--p-card);
+        border: 1px solid var(--p-line);
+        border-radius: 15px;
+        transition: border-color 0.18s ease, box-shadow 0.18s ease, background 0.18s ease, transform 0.18s ease;
+      }
+
+      .chllm-sota-workflow .wf-card:hover {
+        background: var(--wf-soft);
+        border-color: var(--wf-chip-border);
+        box-shadow: 0 9px 22px -16px rgba(45, 50, 110, 0.38);
+        transform: translateY(-1px);
+      }
+
+      .chllm-sota-workflow .wf-card.is-selected {
+        background: color-mix(in srgb, var(--p-accent) 5%, var(--p-card));
+        border-color: var(--p-accent);
+        box-shadow: 0 0 0 2px color-mix(in srgb, var(--p-accent) 18%, transparent), 0 12px 25px -20px rgba(55, 55, 130, 0.55);
+      }
+
+      .chllm-sota-workflow .wf-card.is-active .wf-card-name {
+        color: var(--wf-accent-strong);
+      }
+
+      .chllm-sota-workflow .wf-card:focus-visible,
+      .chllm-sota-workflow .wf-new-btn:focus-visible,
+      .chllm-sota-workflow .wf-link-btn:focus-visible,
+      .chllm-sota-workflow .wf-picker-trigger:focus-visible,
+      .chllm-sota-workflow .wf-picker-option:focus-visible,
+      .chllm-sota-workflow .wf-switch:focus-visible,
+      .chllm-sota-workflow .wf-prompt-toggle:focus-visible,
+      .chllm-sota-workflow .wf-prompt-tab:focus-visible,
+      .chllm-sota-workflow .wf-btn:focus-visible,
+      .chllm-sota-workflow .wf-notice-close:focus-visible,
+      .chllm-sota-workflow .wf-title-input:focus-visible,
+      .chllm-sota-workflow .wf-field-input:focus-visible,
+      .chllm-sota-workflow .wf-field-textarea:focus-visible,
+      .chllm-sota-workflow .wf-prompt-pre:focus-visible {
+        outline: 2px solid var(--p-accent);
+        outline-offset: 2px;
+      }
+
+      .chllm-sota-workflow .wf-card-top {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 6px;
+        min-height: 20px;
+      }
+
+      .chllm-sota-workflow .wf-card-index {
+        color: var(--p-muted);
+        font-size: 10px;
+        font-weight: 700;
+        letter-spacing: 0.08em;
+        opacity: 0.7;
+        font-variant-numeric: tabular-nums;
+      }
+
+      .chllm-sota-workflow .wf-card-badges,
+      .chllm-sota-workflow .wf-badges {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 4px;
+      }
+
+      .chllm-sota-workflow .wf-card-badges { justify-content: flex-end; }
+
+      .chllm-sota-workflow .wf-badge {
+        display: inline-flex;
+        align-items: center;
+        padding: 2px 7px;
+        font-size: 9.5px;
+        font-weight: 700;
+        line-height: 1.5;
+        white-space: nowrap;
+        border: 1px solid transparent;
+        border-radius: 999px;
+      }
+
+      .chllm-sota-workflow .wf-badge.is-default {
+        color: var(--wf-accent-strong);
+        background: var(--wf-chip-bg);
+        border-color: var(--wf-chip-border);
+      }
+
+      .chllm-sota-workflow .wf-badge.is-current {
+        color: #fff;
+        background: var(--p-accent);
+        border-color: var(--p-accent);
+      }
+
+      .chllm-sota-workflow .wf-badge.is-custom {
+        color: var(--p-muted);
+        background: color-mix(in srgb, var(--p-text) 4%, var(--p-card));
+        border-color: var(--p-line);
+      }
+
+      .chllm-sota-workflow .wf-card-name {
+        overflow: hidden;
+        color: var(--p-text);
+        font-size: 14px;
+        font-weight: 700;
+        line-height: 1.4;
+        letter-spacing: -0.01em;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
+
+      .chllm-sota-workflow .wf-card-tagline {
+        display: -webkit-box;
+        overflow: hidden;
+        min-height: 33px;
+        color: var(--p-muted);
+        font-size: 11.5px;
+        line-height: 1.45;
+        -webkit-box-orient: vertical;
+        -webkit-line-clamp: 2;
+      }
+
+      .chllm-sota-workflow .wf-card-bottom {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        justify-content: space-between;
+        gap: 6px;
+        margin-top: 4px;
+      }
+
+      .chllm-sota-workflow .wf-card-ready {
+        display: inline-flex;
+        align-items: center;
+        gap: 5px;
+        color: var(--p-muted);
+        font-size: 10px;
+        white-space: nowrap;
+      }
+
+      .chllm-sota-workflow .wf-card-ready.is-warn { color: var(--wf-amber); }
+
+      .chllm-sota-workflow .wf-dot {
+        display: inline-block;
+        flex: 0 0 6px;
+        width: 6px;
+        height: 6px;
+        border-radius: 50%;
+      }
+
+      .chllm-sota-workflow .wf-dot.is-ok {
+        background: var(--wf-green);
+        box-shadow: 0 0 0 3px color-mix(in srgb, var(--wf-green) 15%, transparent);
+      }
+
+      .chllm-sota-workflow .wf-dot.is-warn { background: var(--wf-amber); }
+
+      .chllm-sota-workflow .wf-lib-empty {
+        margin: 0;
+        padding: 9px 10px;
+        color: var(--p-muted);
+        font-size: 11.5px;
+        line-height: 1.6;
+        background: color-mix(in srgb, var(--p-text) 2%, var(--p-card));
+        border: 1px dashed var(--p-line);
+        border-radius: 12px;
+      }
+
+      .chllm-sota-workflow .wf-library-footer {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+        min-height: 23px;
+        padding-top: 7px;
+        border-top: 1px dashed var(--p-line);
+      }
+
+      .chllm-sota-workflow .wf-link-btn {
+        display: inline-flex;
+        align-items: center;
+        gap: 4px;
+        padding: 3px 0;
+        color: var(--p-muted);
+        font: inherit;
+        font-size: 11px;
+        cursor: pointer;
+        background: transparent;
+        border: 0;
+        border-radius: 6px;
+      }
+
+      .chllm-sota-workflow .wf-link-btn:hover { color: var(--wf-accent-strong); }
+      .chllm-sota-workflow .wf-link-btn:disabled { cursor: default; opacity: 0.55; }
+      .chllm-sota-workflow .wf-library-count { color: var(--p-muted); font-size: 10.5px; }
+
+      .chllm-sota-workflow .wf-stage {
+        display: flex;
+        flex-direction: column;
+        gap: 13px;
+        min-width: 0;
+        padding: 19px 19px 17px;
+        background: var(--p-card);
+        border: 1px solid var(--p-line);
+        border-radius: 22px;
+        box-shadow: var(--wf-shadow);
+      }
+
+      .chllm-sota-workflow .wf-stage.is-editing {
+        border-color: var(--wf-chip-border);
+        box-shadow: 0 0 0 3px color-mix(in srgb, var(--p-accent) 9%, transparent), var(--wf-shadow);
+      }
+
+      .chllm-sota-workflow .wf-stage-head {
+        display: flex;
+        align-items: flex-start;
+        justify-content: space-between;
+        flex-wrap: wrap;
+        gap: 11px 16px;
+      }
+
+      .chllm-sota-workflow .wf-stage-head-copy {
+        flex: 1 1 280px;
+        min-width: 0;
+      }
+
+      .chllm-sota-workflow .wf-stage-head-side {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        justify-content: flex-end;
+        gap: 5px;
+      }
+
+      .chllm-sota-workflow .wf-stage-overline {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 5px;
+        color: var(--p-muted);
+        font-size: 10px;
+        font-weight: 800;
+        letter-spacing: 0.1em;
+        text-transform: uppercase;
+      }
+
+      .chllm-sota-workflow .wf-stage-overline-dot {
+        width: 6px;
+        height: 6px;
+        background: var(--p-accent);
+        border-radius: 50%;
+      }
+
+      .chllm-sota-workflow .wf-stage-overline-sep { opacity: 0.5; }
+
+      .chllm-sota-workflow .wf-stage-origin {
+        font-weight: 500;
+        letter-spacing: 0;
+        text-transform: none;
+      }
+
+      .chllm-sota-workflow .wf-stage-title {
+        margin: 5px 0 0;
+        color: var(--p-text);
+        font-size: clamp(22px, 2.9vw, 28px);
+        font-weight: 800;
+        line-height: 1.3;
+        letter-spacing: -0.025em;
+      }
+
+      .chllm-sota-workflow .wf-title-input {
+        display: block;
+        width: 100%;
+        max-width: 580px;
+        margin-top: 4px;
+        padding: 2px 0 5px;
+        color: var(--p-text);
+        font: inherit;
+        font-size: clamp(22px, 2.9vw, 27px);
+        font-weight: 800;
+        line-height: 1.3;
+        letter-spacing: -0.025em;
+        background: transparent;
+        border: 0;
+        border-bottom: 1px solid var(--p-line);
+        border-radius: 0;
+      }
+
+      .chllm-sota-workflow .wf-title-input:focus {
+        border-bottom-color: var(--p-accent);
+        outline: none;
+      }
+
+      .chllm-sota-workflow .wf-stage-tagline {
+        margin: 5px 0 0;
+        color: var(--p-muted);
+        font-size: 13px;
+        line-height: 1.55;
+      }
+
+      .chllm-sota-workflow .wf-stage-edit-hint {
+        margin: 5px 0 0;
+        color: var(--p-muted);
+        font-size: 11.5px;
+        line-height: 1.55;
+      }
+
+      .chllm-sota-workflow .wf-stage-desc {
+        max-width: 760px;
+        margin: 0;
+        color: var(--p-muted);
+        font-size: 12.5px;
+        line-height: 1.7;
+      }
+
+      .chllm-sota-workflow .wf-meta-fields {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 10px;
+        padding: 12px;
+        background: color-mix(in srgb, var(--p-accent) 3%, var(--p-card));
+        border: 1px solid var(--p-line);
+        border-radius: 14px;
+      }
+
+      .chllm-sota-workflow .wf-field {
+        display: flex;
+        flex-direction: column;
+        gap: 4px;
+        min-width: 0;
+      }
+
+      .chllm-sota-workflow .wf-field-wide { grid-column: 1 / -1; }
+
+      .chllm-sota-workflow .wf-field-label {
+        color: var(--p-muted);
+        font-size: 10.5px;
+        font-weight: 700;
+        letter-spacing: 0.02em;
+      }
+
+      .chllm-sota-workflow .wf-field-input,
+      .chllm-sota-workflow .wf-field-textarea {
+        width: 100%;
+        padding: 7px 9px;
+        color: var(--p-text);
+        font: inherit;
+        font-size: 12.5px;
+        line-height: 1.55;
+        background: var(--p-card);
+        border: 1px solid var(--p-line);
+        border-radius: 9px;
+        outline: none;
+        resize: vertical;
+      }
+
+      .chllm-sota-workflow .wf-field-input:focus,
+      .chllm-sota-workflow .wf-field-textarea:focus {
+        border-color: var(--p-accent);
+        box-shadow: 0 0 0 2px color-mix(in srgb, var(--p-accent) 14%, transparent);
+      }
+
+      .chllm-sota-workflow .wf-field-hint {
+        color: var(--p-muted);
+        font-size: 10.5px;
+        line-height: 1.5;
+      }
+
+      .chllm-sota-workflow .wf-actions {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 7px;
+      }
+
+      .chllm-sota-workflow .wf-actions-top { margin-top: 0; }
+
+      .chllm-sota-workflow .wf-actions-bottom {
+        padding-top: 11px;
+        border-top: 1px dashed var(--p-line);
+      }
+
+      .chllm-sota-workflow .wf-btn {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        gap: 5px;
+        padding: 7px 11px;
+        color: var(--p-text);
+        font: inherit;
+        font-size: 12px;
+        font-weight: 600;
+        line-height: 1.4;
+        white-space: nowrap;
+        cursor: pointer;
+        background: var(--p-card);
+        border: 1px solid var(--p-line);
+        border-radius: 10px;
+        transition: border-color 0.18s ease, background 0.18s ease, transform 0.18s ease, box-shadow 0.18s ease;
+      }
+
+      .chllm-sota-workflow .wf-btn:hover:not(:disabled) {
+        background: var(--wf-chip-bg);
+        border-color: var(--wf-chip-border);
+      }
+
+      .chllm-sota-workflow .wf-btn:disabled { cursor: default; opacity: 0.56; }
+
+      .chllm-sota-workflow .wf-btn-primary {
+        color: #fff;
+        background: linear-gradient(135deg, #6366f1, #8b5cf6);
+        border-color: transparent;
+        box-shadow: 0 10px 22px -12px rgba(99, 102, 241, 0.65);
+      }
+
+      .chllm-sota-workflow .wf-btn-primary:hover:not(:disabled) {
+        color: #fff;
+        background: linear-gradient(135deg, #5b5ee9, #8151e8);
+        border-color: transparent;
+        filter: brightness(1.03);
+      }
+
+      .chllm-sota-workflow .wf-btn-ghost {
+        color: var(--p-muted);
+        background: transparent;
+        border-color: transparent;
+      }
+
+      .chllm-sota-workflow .wf-btn-danger-ghost {
+        color: var(--wf-red);
+        background: transparent;
+        border-color: transparent;
+      }
+
+      .chllm-sota-workflow .wf-btn-danger {
+        color: #fff;
+        background: var(--wf-red);
+        border-color: var(--wf-red);
+      }
+
+      .chllm-sota-workflow .wf-btn-danger:hover:not(:disabled) {
+        color: #fff;
+        background: var(--wf-red);
+        border-color: var(--wf-red);
+        filter: brightness(1.05);
+      }
+
+      .chllm-sota-workflow .wf-warning-strip {
+        display: flex;
+        align-items: flex-start;
+        gap: 9px;
+        padding: 10px 12px;
+        color: var(--p-text);
+        font-size: 11.5px;
+        line-height: 1.6;
+        background: color-mix(in srgb, var(--wf-amber) 8%, var(--p-card));
+        border: 1px solid color-mix(in srgb, var(--wf-amber) 25%, var(--p-line));
+        border-radius: 13px;
+      }
+
+      .chllm-sota-workflow .wf-warning-icon {
+        display: inline-flex;
+        flex: none;
+        margin-top: 2px;
+        color: var(--wf-amber);
+      }
+
+      .chllm-sota-workflow .wf-warning-copy {
+        display: flex;
+        flex-direction: column;
+        gap: 2px;
+        min-width: 0;
+      }
+
+      .chllm-sota-workflow .wf-warning-copy strong { font-size: 12px; }
+      .chllm-sota-workflow .wf-warning-line { color: var(--p-muted); word-break: break-word; }
+
+      .chllm-sota-workflow .wf-flow-wrap { position: relative; }
+      .chllm-sota-workflow .wf-flow { position: relative; display: flex; flex-direction: column; }
+
+      .chllm-sota-workflow .wf-phase {
+        position: relative;
+        display: grid;
+        grid-template-columns: 33px minmax(0, 1fr);
+        gap: 11px;
+        padding-bottom: 11px;
+      }
+
+      .chllm-sota-workflow .wf-phase:last-child { padding-bottom: 0; }
+
+      .chllm-sota-workflow .wf-phase:not(:last-child)::before {
+        position: absolute;
+        top: 30px;
+        bottom: -3px;
+        left: 16px;
+        width: 1px;
+        content: "";
+        background: linear-gradient(var(--p-line), color-mix(in srgb, var(--p-accent) 22%, var(--p-line)));
+      }
+
+      .chllm-sota-workflow .wf-phase-rail {
+        display: flex;
+        justify-content: center;
+      }
+
+      .chllm-sota-workflow .wf-phase-step {
+        position: relative;
+        z-index: 1;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        width: 32px;
+        height: 32px;
+        color: var(--wf-accent-strong);
+        font-size: 10px;
+        font-weight: 800;
+        letter-spacing: 0.03em;
+        font-variant-numeric: tabular-nums;
+        background: var(--wf-chip-bg);
+        border: 1px solid var(--wf-chip-border);
+        border-radius: 50%;
+      }
+
+      .chllm-sota-workflow .wf-phase-card {
+        display: flex;
+        flex-direction: column;
+        gap: 9px;
+        min-width: 0;
+        padding: 11px 13px 12px;
+        background: var(--wf-soft);
+        border: 1px solid var(--p-line);
+        border-radius: 15px;
+        transition: border-color 0.18s ease, background 0.18s ease;
+      }
+
+      .chllm-sota-workflow .wf-phase:hover .wf-phase-card { border-color: var(--wf-chip-border); }
+
+      .chllm-sota-workflow .wf-phase.is-off .wf-phase-card {
+        background: color-mix(in srgb, var(--p-text) 1.2%, var(--p-card));
+        border-style: dashed;
+      }
+
+      .chllm-sota-workflow .wf-phase.is-off .wf-phase-step {
+        color: var(--p-muted);
+        background: transparent;
+        border-style: dashed;
+      }
+
+      .chllm-sota-workflow .wf-phase.is-off .wf-phase-title { color: var(--p-muted); }
+
+      .chllm-sota-workflow .wf-phase-head {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: flex-start;
+        justify-content: space-between;
+        gap: 8px 12px;
+      }
+
+      .chllm-sota-workflow .wf-phase-head-copy { flex: 1 1 200px; min-width: 0; }
+
+      .chllm-sota-workflow .wf-phase-title {
+        margin: 0;
+        color: var(--p-text);
+        font-size: 13.5px;
+        font-weight: 700;
+        line-height: 1.4;
+      }
+
+      .chllm-sota-workflow .wf-phase-desc {
+        margin: 3px 0 0;
+        color: var(--p-muted);
+        font-size: 11.5px;
+        line-height: 1.6;
+      }
+
+      .chllm-sota-workflow .wf-flow-note {
+        display: flex;
+        align-items: flex-start;
+        gap: 5px;
+        padding-top: 1px;
+        color: var(--p-muted);
+        font-size: 11px;
+        line-height: 1.55;
+      }
+
+      .chllm-sota-workflow .wf-flow-note svg { flex: none; margin-top: 2px; color: var(--wf-accent-strong); }
+
+      .chllm-sota-workflow .wf-parallel-control {
+        display: flex;
+        flex: none;
+        align-items: center;
+        gap: 7px;
+      }
+
+      .chllm-sota-workflow .wf-parallel-label {
+        color: var(--p-muted);
+        font-size: 11px;
+      }
+
+      .chllm-sota-workflow .wf-parallel-chip {
+        display: inline-flex;
+        align-items: center;
+        padding: 4px 8px;
+        color: var(--p-muted);
+        font-size: 10px;
+        font-weight: 600;
+        white-space: nowrap;
+        background: var(--p-card);
+        border: 1px solid var(--p-line);
+        border-radius: 999px;
+      }
+
+      .chllm-sota-workflow .wf-parallel-chip.is-on {
+        color: var(--wf-accent-strong);
+        background: var(--wf-chip-bg);
+        border-color: var(--wf-chip-border);
+      }
+
+      .chllm-sota-workflow .wf-switch {
+        position: relative;
+        flex: none;
+        width: 36px;
+        height: 20px;
+        padding: 0;
+        cursor: pointer;
+        background: color-mix(in srgb, var(--p-text) 9%, var(--p-card));
+        border: 1px solid var(--p-line);
+        border-radius: 999px;
+        transition: background 0.2s ease, border-color 0.2s ease;
+      }
+
+      .chllm-sota-workflow .wf-switch.is-on {
+        background: var(--p-accent);
+        border-color: var(--p-accent);
+      }
+
+      .chllm-sota-workflow .wf-switch:disabled { cursor: default; opacity: 0.55; }
+
+      .chllm-sota-workflow .wf-switch-knob {
+        position: absolute;
+        top: 2px;
+        left: 2px;
+        width: 14px;
+        height: 14px;
+        background: #fff;
+        border-radius: 50%;
+        box-shadow: 0 1px 3px rgba(20, 25, 50, 0.24);
+        transition: transform 0.2s ease;
+      }
+
+      .chllm-sota-workflow .wf-switch.is-on .wf-switch-knob { transform: translateX(16px); }
+
+      .chllm-sota-workflow .wf-lanes {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 8px;
+      }
+
+      .chllm-sota-workflow .wf-lane {
+        display: flex;
+        flex-direction: column;
+        gap: 6px;
+        min-width: 0;
+        padding: 8px 9px 9px;
+        background: var(--p-card);
+        border: 1px solid var(--p-line);
+        border-radius: 12px;
+      }
+
+      .chllm-sota-workflow .wf-lane.is-off { background: transparent; border-style: dashed; }
+
+      .chllm-sota-workflow .wf-lane-title {
+        color: var(--p-muted);
+        font-size: 10px;
+        font-weight: 700;
+        letter-spacing: 0.04em;
+      }
+
+      .chllm-sota-workflow .wf-lane.is-off .wf-lane-title { opacity: 0.75; }
+
+      .chllm-sota-workflow .wf-role-readonly {
+        display: flex;
+        align-items: flex-start;
+        gap: 8px;
+        min-width: 0;
+      }
+
+      .chllm-sota-workflow .wf-role-readonly.is-off { opacity: 0.75; }
+
+      .chllm-sota-workflow .wf-role-readonly > .wf-avatar {
+        border: 2px solid var(--p-card);
+        box-shadow: 0 5px 12px -7px rgba(30, 35, 70, 0.35);
+      }
+
+      .chllm-sota-workflow .wf-role-main {
+        display: flex;
+        flex-direction: column;
+        gap: 2px;
+        min-width: 0;
+      }
+
+      .chllm-sota-workflow .wf-role-name-line {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 5px;
+      }
+
+      .chllm-sota-workflow .wf-role-name {
+        color: var(--p-text);
+        font-size: 12.5px;
+        font-weight: 700;
+        line-height: 1.4;
+        word-break: break-word;
+      }
+
+      .chllm-sota-workflow .wf-role-sub {
+        display: -webkit-box;
+        overflow: hidden;
+        color: var(--p-muted);
+        font-size: 10.5px;
+        line-height: 1.5;
+        -webkit-box-orient: vertical;
+        -webkit-line-clamp: 2;
+      }
+
+      .chllm-sota-workflow .wf-role-warn {
+        color: var(--wf-amber);
+        font-size: 9.5px;
+        font-weight: 700;
+      }
+
+      .chllm-sota-workflow .wf-kind-tag {
+        display: inline-flex;
+        align-items: center;
+        flex: none;
+        padding: 1px 5px;
+        color: var(--p-muted);
+        font-size: 9px;
+        font-weight: 700;
+        line-height: 1.5;
+        white-space: nowrap;
+        background: var(--p-card);
+        border: 1px solid var(--p-line);
+        border-radius: 5px;
+      }
+
+      .chllm-sota-workflow .wf-kind-tag.is-dsh {
+        color: #4f46e5;
+        background: color-mix(in srgb, #6366f1 8%, var(--p-card));
+        border-color: color-mix(in srgb, #6366f1 28%, var(--p-line));
+      }
+
+      .chllm-sota-workflow .wf-kind-tag.is-cli {
+        color: #b45309;
+        background: color-mix(in srgb, #f59e0b 8%, var(--p-card));
+        border-color: color-mix(in srgb, #f59e0b 28%, var(--p-line));
+      }
+
+      @media (prefers-color-scheme: dark) {
+        .chllm-sota-workflow .wf-kind-tag.is-dsh { color: #c7d2fe; }
+        .chllm-sota-workflow .wf-kind-tag.is-cli { color: #fcd34d; }
+      }
+
+      .chllm-sota-workflow .wf-picker { position: relative; min-width: 0; }
+
+      .chllm-sota-workflow .wf-picker-trigger {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        width: 100%;
+        min-width: 0;
+        padding: 5px 7px;
+        color: var(--p-text);
+        font: inherit;
+        font-size: 12px;
+        font-weight: 600;
+        text-align: left;
+        cursor: pointer;
+        background: var(--p-card);
+        border: 1px solid var(--p-line);
+        border-radius: 10px;
+        transition: border-color 0.18s ease, background 0.18s ease, box-shadow 0.18s ease;
+      }
+
+      .chllm-sota-workflow .wf-picker-trigger:hover {
+        background: var(--wf-soft);
+        border-color: var(--wf-chip-border);
+      }
+
+      .chllm-sota-workflow .wf-picker-trigger[aria-expanded="true"] {
+        border-color: var(--p-accent);
+        box-shadow: 0 0 0 2px color-mix(in srgb, var(--p-accent) 13%, transparent);
+      }
+
+      .chllm-sota-workflow .wf-picker-trigger.is-off {
+        color: var(--p-muted);
+        background: transparent;
+        border-style: dashed;
+      }
+
+      .chllm-sota-workflow .wf-picker-current {
+        flex: 1 1 auto;
+        min-width: 0;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
+
+      .chllm-sota-workflow .wf-picker-chevron { display: inline-flex; flex: none; color: var(--p-muted); }
+
+      .chllm-sota-workflow .wf-required-dot {
+        flex: 0 0 6px;
+        width: 6px;
+        height: 6px;
+        background: var(--wf-amber);
+        border-radius: 50%;
+      }
+
+      .chllm-sota-workflow .wf-picker-menu {
+        position: absolute;
+        top: calc(100% + 6px);
+        left: 0;
+        z-index: 40;
+        display: flex;
+        flex-direction: column;
+        gap: 2px;
+        width: min(304px, calc(100vw - 60px));
+        max-height: 320px;
+        padding: 6px;
+        overflow: auto;
+        background: var(--p-card);
+        border: 1px solid var(--p-line);
+        border-radius: 15px;
+        box-shadow: 0 22px 60px -18px rgba(24, 28, 60, 0.45);
+      }
+
+      .chllm-sota-workflow .wf-picker-menu-title {
+        padding: 4px 8px 5px;
+        color: var(--p-muted);
+        font-size: 9.5px;
+        font-weight: 700;
+        letter-spacing: 0.06em;
+      }
+
+      .chllm-sota-workflow .wf-picker-option {
+        display: flex;
+        align-items: center;
+        gap: 7px;
+        width: 100%;
+        padding: 6px 7px;
+        color: var(--p-text);
+        font: inherit;
+        text-align: left;
+        cursor: pointer;
+        background: transparent;
+        border: 0;
+        border-radius: 10px;
+      }
+
+      .chllm-sota-workflow .wf-picker-option:hover { background: var(--wf-soft); }
+
+      .chllm-sota-workflow .wf-picker-option.is-selected { background: var(--wf-chip-bg); }
+      .chllm-sota-workflow .wf-picker-option.is-off .wf-picker-option-name { color: var(--p-muted); }
+
+      .chllm-sota-workflow .wf-picker-option-copy {
+        display: flex;
+        flex: 1 1 auto;
+        flex-direction: column;
+        gap: 1px;
+        min-width: 0;
+      }
+
+      .chllm-sota-workflow .wf-picker-option-name {
+        overflow: hidden;
+        font-size: 12px;
+        font-weight: 700;
+        line-height: 1.35;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
+
+      .chllm-sota-workflow .wf-picker-option-sub {
+        display: -webkit-box;
+        overflow: hidden;
+        color: var(--p-muted);
+        font-size: 10px;
+        line-height: 1.45;
+        -webkit-box-orient: vertical;
+        -webkit-line-clamp: 2;
+      }
+
+      .chllm-sota-workflow .wf-picker-warn {
+        flex: none;
+        color: var(--wf-amber);
+        font-size: 9px;
+        font-weight: 700;
+        white-space: nowrap;
+      }
+
+      .chllm-sota-workflow .wf-picker-check {
+        display: inline-flex;
+        flex: none;
+        color: var(--p-accent);
+      }
+
+      .chllm-sota-workflow .wf-scope-note {
+        display: flex;
+        align-items: flex-start;
+        gap: 6px;
+        margin: 0;
+        padding-top: 9px;
+        color: var(--p-muted);
+        font-size: 11px;
+        line-height: 1.55;
+        border-top: 1px dashed var(--p-line);
+      }
+
+      .chllm-sota-workflow .wf-scope-note > svg { flex: none; margin-top: 2px; }
+
+      .chllm-sota-workflow .wf-prompt-panel {
+        overflow: hidden;
+        background: color-mix(in srgb, var(--p-accent) 3%, var(--p-card));
+        border: 1px solid var(--p-line);
+        border-radius: 14px;
+      }
+
+      .chllm-sota-workflow .wf-prompt-toggle {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        width: 100%;
+        padding: 9px 11px;
+        color: inherit;
+        font: inherit;
+        text-align: left;
+        cursor: pointer;
+        background: transparent;
+        border: 0;
+      }
+
+      .chllm-sota-workflow .wf-prompt-icon {
+        display: inline-flex;
+        flex: none;
+        color: var(--wf-accent-strong);
+      }
+
+      .chllm-sota-workflow .wf-prompt-toggle-copy {
+        display: flex;
+        flex: 1 1 auto;
+        flex-direction: column;
+        gap: 1px;
+        min-width: 0;
+      }
+
+      .chllm-sota-workflow .wf-prompt-toggle-title { font-size: 12px; font-weight: 700; }
+
+      .chllm-sota-workflow .wf-prompt-toggle-desc {
+        color: var(--p-muted);
+        font-size: 10.5px;
+        line-height: 1.45;
+      }
+
+      .chllm-sota-workflow .wf-prompt-toggle-chevron {
+        display: inline-flex;
+        flex: none;
+        color: var(--p-muted);
+        transition: transform 0.2s ease;
+      }
+
+      .chllm-sota-workflow .wf-prompt-toggle-chevron.is-open { transform: rotate(180deg); }
+
+      .chllm-sota-workflow .wf-prompt-body {
+        display: flex;
+        flex-direction: column;
+        gap: 8px;
+        padding: 9px 11px 11px;
+        border-top: 1px solid var(--p-line);
+      }
+
+      .chllm-sota-workflow .wf-prompt-tabs {
+        display: inline-flex;
+        flex-wrap: wrap;
+        align-self: flex-start;
+        gap: 3px;
+        padding: 3px;
+        background: color-mix(in srgb, var(--p-text) 5%, var(--p-card));
+        border-radius: 9px;
+      }
+
+      .chllm-sota-workflow .wf-prompt-tab {
+        padding: 4px 8px;
+        color: var(--p-muted);
+        font: inherit;
+        font-size: 10.5px;
+        font-weight: 600;
+        cursor: pointer;
+        background: transparent;
+        border: 0;
+        border-radius: 7px;
+      }
+
+      .chllm-sota-workflow .wf-prompt-tab.is-active {
+        color: var(--p-text);
+        background: var(--p-card);
+        box-shadow: 0 1px 4px rgba(20, 25, 50, 0.1);
+      }
+
+      .chllm-sota-workflow .wf-prompt-loading {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        color: var(--p-muted);
+        font-size: 11.5px;
+      }
+
+      .chllm-sota-workflow .wf-prompt-error { color: var(--wf-red); font-size: 11.5px; line-height: 1.55; }
+
+      .chllm-sota-workflow .wf-prompt-pre {
+        max-height: 300px;
+        margin: 0;
+        padding: 10px 11px;
+        overflow: auto;
+        color: var(--p-text);
+        font-family: "Cascadia Code", "SFMono-Regular", Consolas, "Microsoft YaHei", monospace;
+        font-size: 11px;
+        line-height: 1.62;
+        white-space: pre-wrap;
+        word-break: break-word;
+        background: var(--p-card);
+        border: 1px solid var(--p-line);
+        border-radius: 10px;
+      }
+
+      .wf-dialog-backdrop {
+        position: fixed;
+        inset: 0;
+        z-index: 1000;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        padding: 20px;
+        background: rgba(15, 20, 35, 0.46);
+      }
+
+      .wf-dialog {
+        display: flex;
+        flex-direction: column;
+        gap: 9px;
+        width: min(400px, 100%);
+        padding: 20px;
+        color: var(--p-text);
+        background: var(--p-card);
+        border: 1px solid var(--p-line);
+        border-radius: 20px;
+        box-shadow: 0 28px 80px rgba(13, 18, 38, 0.35);
+        outline: none;
+      }
+
+      .wf-dialog-icon {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        width: 38px;
+        height: 38px;
+        color: var(--wf-amber);
+        background: color-mix(in srgb, var(--wf-amber) 10%, var(--p-card));
+        border-radius: 12px;
+      }
+
+      .wf-dialog.is-danger .wf-dialog-icon {
+        color: var(--wf-red);
+        background: color-mix(in srgb, var(--wf-red) 10%, var(--p-card));
+      }
+
+      .wf-dialog-title { margin: 2px 0 0; font-size: 17px; font-weight: 800; line-height: 1.35; }
+
+      .wf-dialog-body { margin: 0; color: var(--p-muted); font-size: 12.5px; line-height: 1.65; }
+
+      .wf-dialog-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 8px; }
+
+      .wf-dialog .wf-btn {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        gap: 5px;
+        padding: 7px 11px;
+        color: var(--p-text);
+        font: inherit;
+        font-size: 12px;
+        font-weight: 600;
+        white-space: nowrap;
+        cursor: pointer;
+        background: var(--p-card);
+        border: 1px solid var(--p-line);
+        border-radius: 10px;
+      }
+
+      .wf-dialog .wf-btn-ghost { color: var(--p-muted); background: transparent; border-color: transparent; }
+
+      .wf-dialog .wf-btn-primary {
+        color: #fff;
+        background: linear-gradient(135deg, #6366f1, #8b5cf6);
+        border-color: transparent;
+      }
+
+      .wf-dialog .wf-btn-danger { color: #fff; background: var(--wf-red); border-color: var(--wf-red); }
+
+      .wf-dialog .wf-btn:focus-visible { outline: 2px solid var(--p-accent); outline-offset: 2px; }
+
+      @container (max-width: 800px) {
+        .chllm-sota-workflow .wf-layout {
+          grid-template-columns: minmax(0, 1fr);
+        }
+
+        .chllm-sota-workflow .wf-card-grid {
+          grid-template-columns: repeat(auto-fill, minmax(min(100%, 230px), 1fr));
+        }
+      }
+
+      @container (max-width: 560px) {
+        .chllm-sota-workflow .wf-hero {
+          padding: 18px;
+        }
+
+        .chllm-sota-workflow .wf-orbit {
+          display: none;
+        }
+
+        .chllm-sota-workflow .wf-meta-fields {
+          grid-template-columns: minmax(0, 1fr);
+        }
+
+        .chllm-sota-workflow .wf-field-wide {
+          grid-column: auto;
+        }
+
+        .chllm-sota-workflow .wf-lanes {
+          grid-template-columns: minmax(0, 1fr);
+        }
+
+        .chllm-sota-workflow .wf-stage {
+          padding: 15px 13px 14px;
+        }
+
+        .chllm-sota-workflow .wf-library {
+          padding: 14px;
+        }
+
+        .chllm-sota-workflow .wf-picker-menu {
+          width: min(270px, calc(100vw - 48px));
+        }
+      }
+
     `;
 
     function Icon({ d, size }) {
@@ -1197,7 +3107,1556 @@ window.__ModuleLoader__.load({
       );
     }
 
-    function Page({ t }) {
+    function wfFormat(template, vars) {
+      const values = vars || {};
+      return String(template == null ? "" : template).replace(/\{(\w+)\}/g, (match, key) =>
+        Object.prototype.hasOwnProperty.call(values, key) ? String(values[key]) : match
+      );
+    }
+
+    function wfDisplayName(workflow, english) {
+      if (!workflow) return "";
+      return english && workflow.builtin ? workflow.nameEn || workflow.name : workflow.name;
+    }
+
+    function wfDisplayTagline(workflow, english) {
+      if (!workflow) return "";
+      return english && workflow.builtin ? workflow.taglineEn || workflow.tagline : workflow.tagline;
+    }
+
+    function wfDisplayDescription(workflow, english) {
+      if (!workflow) return "";
+      return english && workflow.builtin ? workflow.descriptionEn || workflow.description : workflow.description;
+    }
+
+    function wfUsedAgentIds(workflow) {
+      const ids = [];
+      const add = (id) => {
+        if (id && id !== "self" && !ids.includes(id)) ids.push(id);
+      };
+      if (!workflow) return ids;
+      add(workflow.manager);
+      add(workflow.requirements === "self" ? workflow.manager : workflow.requirements);
+      for (const slot of ["backend", "frontend", "reviewer", "video"]) {
+        if (workflow[slot] === "self") add(workflow.manager);
+        else add(workflow[slot]);
+      }
+      return ids;
+    }
+
+    function wfLocalReadiness(workflow, agentsById) {
+      if (!workflow) return { ready: true, issues: [] };
+      const issues = [];
+      const check = (slot, agentId) => {
+        if (!agentId || agentId === "self") return;
+        const agent = agentsById[agentId];
+        if (!agent || !agent.available) {
+          issues.push({
+            slot,
+            agentId,
+            reason: agent && agent.reason ? agent.reason : ""
+          });
+        }
+      };
+      check("manager", workflow.manager);
+      if (workflow.requirements) {
+        const requirementsId = workflow.requirements === "self" ? workflow.manager : workflow.requirements;
+        if (requirementsId !== workflow.manager) check("requirements", requirementsId);
+      }
+      for (const slot of ["backend", "frontend", "reviewer", "video"]) {
+        check(slot, workflow[slot]);
+      }
+      return { ready: issues.length === 0, issues };
+    }
+
+    async function wfFetchCatalog() {
+      const response = await fetch(WORKFLOWS_URL, {
+        method: "GET",
+        credentials: "same-origin",
+        cache: "no-store"
+      });
+      let payload = null;
+      try { payload = await response.json(); } catch (_error) { payload = null; }
+      if (!response.ok || !payload || payload.ok !== true) {
+        throw new Error(payload && payload.message ? payload.message : "HTTP " + response.status);
+      }
+      return payload;
+    }
+
+    async function wfRequest(body) {
+      const response = await fetch(WORKFLOWS_URL, {
+        method: "POST",
+        credentials: "same-origin",
+        cache: "no-store",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify(body)
+      });
+      let payload = null;
+      try { payload = await response.json(); } catch (_error) { payload = null; }
+      if (!response.ok || !payload || payload.ok !== true) {
+        throw new Error(payload && payload.message ? payload.message : "HTTP " + response.status);
+      }
+      return payload;
+    }
+
+    function WfAvatar({ agent, size }) {
+      const edge = typeof size === "number" ? size : 28;
+      if (!agent) {
+        return h(
+          "span",
+          { className: "wf-avatar wf-avatar-empty", style: { width: edge, height: edge }, "aria-hidden": true },
+          h(Icon, { d: ICONS.spark, size: Math.max(11, Math.round(edge * 0.46)) })
+        );
+      }
+      const src = ASSETS[agent.family + ".avatar"];
+      if (!src) {
+        return h(
+          "span",
+          { className: "wf-avatar wf-avatar-empty", style: { width: edge, height: edge }, "aria-hidden": true },
+          String(agent.name || "?").slice(0, 1)
+        );
+      }
+      return h("img", {
+        className: "wf-avatar wf-family-" + (agent.family || "other"),
+        src,
+        alt: "",
+        width: edge,
+        height: edge,
+        style: { width: edge, height: edge },
+        "aria-hidden": true
+      });
+    }
+
+    function WfAvatarStack({ ids, agentMap, size, max }) {
+      const edge = typeof size === "number" ? size : 26;
+      const limit = typeof max === "number" ? max : 4;
+      const shown = ids.slice(0, limit);
+      const extra = ids.length - shown.length;
+      return h(
+        "span",
+        { className: "wf-avatar-stack", "aria-hidden": true },
+        shown.map((id) => h(WfAvatar, { key: id, agent: agentMap[id], size: edge })),
+        extra > 0
+          ? h("span", { className: "wf-avatar-more", style: { width: edge, height: edge } }, "+" + extra)
+          : null
+      );
+    }
+
+    function WfSwitch({ checked, onChange, label, disabled }) {
+      return h(
+        "button",
+        {
+          type: "button",
+          role: "switch",
+          "aria-checked": checked ? "true" : "false",
+          "aria-label": label,
+          className: "wf-switch" + (checked ? " is-on" : ""),
+          disabled: disabled || undefined,
+          onClick: () => onChange(!checked)
+        },
+        h("span", { className: "wf-switch-knob", "aria-hidden": true })
+      );
+    }
+
+    function WfRolePicker({
+      slot,
+      workflow,
+      agents,
+      agentMap,
+      english,
+      tx,
+      open,
+      onToggle,
+      onChoose
+    }) {
+      const menuRef = React.useRef(null);
+      React.useEffect(() => {
+        if (open && menuRef.current && typeof menuRef.current.scrollIntoView === "function") {
+          menuRef.current.scrollIntoView({ block: "nearest" });
+        }
+      }, [open]);
+      const value = workflow[slot.id];
+      const normalizedValue = value === "self" ? "self" : value || "";
+      const managerAgent = agentMap[workflow.manager] || null;
+      const currentAgent = value === "self" ? managerAgent : value ? agentMap[value] : null;
+      const currentLabel = value === "self"
+        ? tx("workflow.self")
+        : value
+          ? currentAgent ? currentAgent.name : value
+          : tx("workflow.off");
+      const currentUnavailable = Boolean(value && value !== "self" && currentAgent && !currentAgent.available);
+      const allowedAgents = agents.filter((agent) => !(slot.nativeOnly) || agent.native);
+      const options = [];
+      if (slot.allowSelf) {
+        options.push({
+          value: "self",
+          agent: managerAgent,
+          label: tx("workflow.self"),
+          sub: tx("workflow.selfHint"),
+          kind: null,
+          available: managerAgent ? managerAgent.available : true
+        });
+      }
+      for (const agent of allowedAgents) {
+        options.push({
+          value: agent.id,
+          agent,
+          label: agent.name,
+          sub: english ? agent.descriptionEn || agent.description : agent.description,
+          kind: agent.kind,
+          available: agent.available
+        });
+      }
+      if (slot.allowNone) {
+        options.push({
+          value: "",
+          agent: null,
+          label: tx("workflow.off"),
+          sub: tx("workflow.offHint"),
+          kind: null,
+          available: true
+        });
+      }
+      const slotLabel = english ? slot.labelEn || slot.label : slot.label;
+
+      return h(
+        "div",
+        { className: "wf-picker", "data-wf-picker": slot.id },
+        h(
+          "button",
+          {
+            type: "button",
+            className: "wf-picker-trigger" + (value ? "" : " is-off"),
+            "aria-haspopup": "menu",
+            "aria-expanded": open ? "true" : "false",
+            "aria-label": tx("workflow.changeRole") + ": " + slotLabel + " — " + currentLabel,
+            title: tx("workflow.changeRole"),
+            onClick: onToggle
+          },
+          h(WfAvatar, { agent: currentAgent, size: 28 }),
+          h("span", { className: "wf-picker-current" }, currentLabel),
+          currentUnavailable ? h("span", { className: "wf-required-dot" }) : null,
+          h("span", { className: "wf-picker-chevron", "aria-hidden": true }, h(Icon, { d: ICONS.chevron, size: 14 }))
+        ),
+        open
+          ? h(
+              "div",
+              { className: "wf-picker-menu", role: "menu", "aria-label": slotLabel, ref: menuRef },
+              h("div", { className: "wf-picker-menu-title" }, slotLabel),
+              options.map((option) => {
+                const selected = option.value === normalizedValue;
+                return h(
+                  "button",
+                  {
+                    key: option.value || "__wf_off__",
+                    type: "button",
+                    role: "menuitemradio",
+                    "aria-checked": selected ? "true" : "false",
+                    className: "wf-picker-option" + (selected ? " is-selected" : "") + (option.value === "" ? " is-off" : ""),
+                    title: option.agent && option.available === false ? option.agent.reason || tx("workflow.notReady") : undefined,
+                    onClick: () => onChoose(option.value)
+                  },
+                  h(WfAvatar, { agent: option.agent, size: 28 }),
+                  h(
+                    "span",
+                    { className: "wf-picker-option-copy" },
+                    h("span", { className: "wf-picker-option-name" }, option.label),
+                    option.sub ? h("span", { className: "wf-picker-option-sub" }, option.sub) : null
+                  ),
+                  option.kind
+                    ? h(
+                        "span",
+                        { className: "wf-kind-tag " + (option.kind === "dsh" ? "is-dsh" : "is-cli") },
+                        option.kind === "dsh" ? tx("workflow.dshNative") : tx("workflow.cliAgent")
+                      )
+                    : null,
+                  option.available === false ? h("span", { className: "wf-picker-warn" }, tx("workflow.notReadyShort")) : null,
+                  selected
+                    ? h("span", { className: "wf-picker-check", "aria-hidden": true }, h(Icon, { d: ICONS.check, size: 14 }))
+                    : null
+                );
+              })
+            )
+          : null
+      );
+    }
+
+    function WfReadonlyRole({ slot, workflow, agentMap, english, tx }) {
+      const value = workflow[slot.id];
+      const managerAgent = agentMap[workflow.manager] || null;
+      let agent = null;
+      let label;
+      let sub = "";
+      if (value === "self") {
+        agent = managerAgent;
+        label = tx("workflow.self");
+        sub = managerAgent ? managerAgent.name : "";
+      } else if (value) {
+        agent = agentMap[value] || null;
+        label = agent ? agent.name : value;
+        sub = agent ? (english ? agent.descriptionEn || agent.description : agent.description) : "";
+      } else {
+        label = tx("workflow.off");
+        sub = tx("workflow.offHint");
+      }
+      const unavailable = Boolean(value && value !== "self" && agent && !agent.available);
+      return h(
+        "div",
+        {
+          className: "wf-role-readonly" + (value ? "" : " is-off"),
+          title: unavailable && agent && agent.reason ? agent.reason : undefined
+        },
+        h(WfAvatar, { agent, size: 32 }),
+        h(
+          "div",
+          { className: "wf-role-main" },
+          h(
+            "div",
+            { className: "wf-role-name-line" },
+            h("span", { className: "wf-role-name" }, label),
+            value && value !== "self" && agent
+              ? h(
+                  "span",
+                  { className: "wf-kind-tag " + (agent.kind === "dsh" ? "is-dsh" : "is-cli") },
+                  agent.kind === "dsh" ? tx("workflow.dshNative") : tx("workflow.cliAgent")
+                )
+              : null,
+            unavailable ? h("span", { className: "wf-role-warn" }, tx("workflow.notReadyShort")) : null
+          ),
+          sub ? h("div", { className: "wf-role-sub" }, sub) : null
+        )
+      );
+    }
+
+    function WfPhase({ step, title, description, control, off, children }) {
+      return h(
+        "section",
+        { className: "wf-phase" + (off ? " is-off" : "") },
+        h("div", { className: "wf-phase-rail", "aria-hidden": true }, h("span", { className: "wf-phase-step" }, step)),
+        h(
+          "div",
+          { className: "wf-phase-card" },
+          h(
+            "div",
+            { className: "wf-phase-head" },
+            h(
+              "div",
+              { className: "wf-phase-head-copy" },
+              h("h4", { className: "wf-phase-title" }, title),
+              description ? h("p", { className: "wf-phase-desc" }, description) : null
+            ),
+            control || null
+          ),
+          children
+        )
+      );
+    }
+
+    function WfConfirmDialog({ dialog, onClose }) {
+      const dialogRef = React.useRef(null);
+      React.useEffect(() => {
+        if (dialogRef.current) dialogRef.current.focus();
+        const onKeyDown = (event) => {
+          if (event.key === "Escape") onClose();
+        };
+        document.addEventListener("keydown", onKeyDown);
+        return () => document.removeEventListener("keydown", onKeyDown);
+      }, []);
+      return h(
+        "div",
+        {
+          className: "wf-dialog-backdrop",
+          onClick: onClose
+        },
+        h(
+          "div",
+          {
+            className: "wf-dialog" + (dialog.tone === "danger" ? " is-danger" : ""),
+            role: "dialog",
+            "aria-modal": "true",
+            "aria-labelledby": "wf-confirm-title",
+            "aria-describedby": "wf-confirm-body",
+            tabIndex: -1,
+            ref: dialogRef,
+            onClick: (event) => event.stopPropagation()
+          },
+          h(
+            "div",
+            { className: "wf-dialog-icon", "aria-hidden": true },
+            h(Icon, { d: dialog.tone === "danger" ? ICONS.trash : ICONS.warn, size: 20 })
+          ),
+          h("h3", { id: "wf-confirm-title", className: "wf-dialog-title" }, dialog.title),
+          h("p", { id: "wf-confirm-body", className: "wf-dialog-body" }, dialog.body),
+          h(
+            "div",
+            { className: "wf-dialog-actions" },
+            h(
+              "button",
+              { type: "button", className: "wf-btn wf-btn-ghost", onClick: onClose },
+              dialog.cancelLabel || "取消"
+            ),
+            h(
+              "button",
+              {
+                type: "button",
+                className: "wf-btn " + (dialog.tone === "danger" ? "wf-btn-danger" : "wf-btn-primary"),
+                onClick: () => {
+                  if (typeof dialog.onConfirm === "function") dialog.onConfirm();
+                }
+              },
+              dialog.confirmLabel
+            )
+          )
+        )
+      );
+    }
+
+    function WorkflowStudio({ tx, english, startNewSession }) {
+      const [catalog, setCatalog] = React.useState(null);
+      const [loading, setLoading] = React.useState(true);
+      const [loadError, setLoadError] = React.useState(null);
+      const [selectedId, setSelectedId] = React.useState(null);
+      const [editing, setEditing] = React.useState(false);
+      const [draft, setDraft] = React.useState(null);
+      const [dirty, setDirty] = React.useState(false);
+      const [editOrigin, setEditOrigin] = React.useState(null);
+      const [preview, setPreview] = React.useState(null);
+      const [previewLoading, setPreviewLoading] = React.useState(false);
+      const [previewError, setPreviewError] = React.useState(null);
+      const [promptOpen, setPromptOpen] = React.useState(false);
+      const [promptTab, setPromptTab] = React.useState("requirements");
+      const [openPicker, setOpenPicker] = React.useState(null);
+      const [dialog, setDialog] = React.useState(null);
+      const [busy, setBusy] = React.useState(null);
+      const [notice, setNotice] = React.useState(null);
+      const mountedRef = React.useRef(true);
+      const catalogSeqRef = React.useRef(0);
+      const previewSeqRef = React.useRef(0);
+      const nameInputRef = React.useRef(null);
+
+      const workflows = catalog ? catalog.workflows || [] : [];
+      const agents = catalog ? catalog.agents || [] : [];
+      const slots = catalog ? catalog.slots || [] : [];
+      const agentsById = {};
+      for (const agent of agents) agentsById[agent.id] = agent;
+      const slotsById = {};
+      for (const slot of slots) slotsById[slot.id] = slot;
+      const activeWorkflow = workflows.find((workflow) => workflow.id === (catalog && catalog.activeWorkflowId)) || null;
+      const selectedWorkflow = workflows.find((workflow) => workflow.id === selectedId) || null;
+      const viewWorkflow = selectedWorkflow || activeWorkflow || workflows[0] || null;
+      const focusWorkflow = editing ? draft : viewWorkflow;
+      const focusReadiness = focusWorkflow ? wfLocalReadiness(focusWorkflow, agentsById) : null;
+      const isActive = Boolean(viewWorkflow && catalog && viewWorkflow.id === catalog.activeWorkflowId);
+      const hasCustom = workflows.some((workflow) => !workflow.builtin);
+      const showReset = Boolean(catalog && (hasCustom || catalog.activeWorkflowId !== catalog.defaultWorkflowId));
+      const activeAgentIds = activeWorkflow ? wfUsedAgentIds(activeWorkflow) : [];
+
+      async function loadCatalog(initial) {
+        const requestId = ++catalogSeqRef.current;
+        setLoading(true);
+        setLoadError(null);
+        try {
+          const payload = await wfFetchCatalog();
+          if (!mountedRef.current || requestId !== catalogSeqRef.current) return;
+          setCatalog(payload);
+          if (initial) setSelectedId(payload.activeWorkflowId || payload.defaultWorkflowId || null);
+        } catch (error) {
+          if (!mountedRef.current || requestId !== catalogSeqRef.current) return;
+          setLoadError(error && error.message ? error.message : tx("workflow.errorDefault"));
+        } finally {
+          if (mountedRef.current && requestId === catalogSeqRef.current) setLoading(false);
+        }
+      }
+
+      function showNotice(tone, text) {
+        setNotice({ tone, text });
+      }
+
+      function exitEditing() {
+        setEditing(false);
+        setDraft(null);
+        setDirty(false);
+        setEditOrigin(null);
+        setOpenPicker(null);
+        setPreviewError(null);
+      }
+
+      function startSessionNow() {
+        if (typeof startNewSession !== "function") return false;
+        try { return Boolean(startNewSession()); } catch (_error) { return false; }
+      }
+
+      function showStartFallback() {
+        showNotice("warn", tx("workflow.startFallback"));
+      }
+
+      function updateDraft(patch) {
+        setDraft((previous) => (previous ? { ...previous, ...patch } : previous));
+        setDirty(true);
+      }
+
+      function chooseSlot(slotId, rawValue) {
+        const value = rawValue === "" ? null : rawValue;
+        setDraft((previous) => {
+          if (!previous) return previous;
+          const next = { ...previous, [slotId]: value };
+          if (slotId === "manager" && previous.requirements === previous.manager) next.requirements = value;
+          return next;
+        });
+        setDirty(true);
+        setOpenPicker(null);
+        setPreviewError(null);
+      }
+
+      function beginCopy() {
+        if (busy || !viewWorkflow) return;
+        setNotice(null);
+        const copy = {
+          name: wfDisplayName(viewWorkflow, english) + tx("workflow.copyNameSuffix"),
+          tagline: wfDisplayTagline(viewWorkflow, english),
+          description: wfDisplayDescription(viewWorkflow, english),
+          manager: viewWorkflow.manager,
+          requirements: viewWorkflow.requirements,
+          backend: viewWorkflow.backend,
+          frontend: viewWorkflow.frontend,
+          reviewer: viewWorkflow.reviewer,
+          video: viewWorkflow.video,
+          parallel: viewWorkflow.parallel !== false,
+          customPrompt: viewWorkflow.customPrompt || ""
+        };
+        setEditOrigin({ type: "copy", name: wfDisplayName(viewWorkflow, english) });
+        setDraft(copy);
+        setEditing(true);
+        setDirty(false);
+        setOpenPicker(null);
+        setPreviewError(null);
+        setPromptOpen(false);
+      }
+
+      function beginEdit() {
+        if (busy || !viewWorkflow || viewWorkflow.builtin) return;
+        setNotice(null);
+        setEditOrigin({ type: "edit" });
+        setDraft({
+          id: viewWorkflow.id,
+          name: viewWorkflow.name,
+          tagline: viewWorkflow.tagline || "",
+          description: viewWorkflow.description || "",
+          manager: viewWorkflow.manager,
+          requirements: viewWorkflow.requirements,
+          backend: viewWorkflow.backend,
+          frontend: viewWorkflow.frontend,
+          reviewer: viewWorkflow.reviewer,
+          video: viewWorkflow.video,
+          parallel: viewWorkflow.parallel !== false,
+          customPrompt: viewWorkflow.customPrompt || ""
+        });
+        setEditing(true);
+        setDirty(false);
+        setOpenPicker(null);
+        setPreviewError(null);
+        setPromptOpen(false);
+      }
+
+      function beginNew() {
+        if (busy || editing) return;
+        setNotice(null);
+        setEditOrigin({ type: "new" });
+        setDraft({
+          name: tx("workflow.newName"),
+          tagline: tx("workflow.newTagline"),
+          description: tx("workflow.newDescription"),
+          manager: "commander",
+          requirements: "executor",
+          backend: "executor",
+          frontend: "designer",
+          reviewer: null,
+          video: null,
+          parallel: true,
+          customPrompt: ""
+        });
+        setSelectedId(null);
+        setEditing(true);
+        setDirty(false);
+        setOpenPicker(null);
+        setPreviewError(null);
+        setPromptOpen(false);
+      }
+
+      function finishCancel() {
+        const fallbackId = catalog ? catalog.activeWorkflowId : null;
+        exitEditing();
+        if (selectedId == null) setSelectedId(fallbackId);
+        setNotice(null);
+      }
+
+      function requestCancel() {
+        if (busy) return;
+        if (dirty) {
+          setDialog({
+            title: tx("workflow.unsavedTitle"),
+            body: tx("workflow.unsavedBody"),
+            cancelLabel: tx("workflow.cancel"),
+            confirmLabel: tx("workflow.discard"),
+            tone: "warn",
+            onConfirm: () => { setDialog(null); finishCancel(); }
+          });
+          return;
+        }
+        finishCancel();
+      }
+
+      function selectWorkflow(id) {
+        if (busy) return;
+        if (editing) {
+          if (id === selectedId) {
+            requestCancel();
+            return;
+          }
+          const switchTo = () => {
+            exitEditing();
+            setSelectedId(id);
+            setNotice(null);
+          };
+          if (dirty) {
+            setDialog({
+              title: tx("workflow.unsavedTitle"),
+              body: tx("workflow.unsavedBody"),
+              cancelLabel: tx("workflow.cancel"),
+              confirmLabel: tx("workflow.discard"),
+              tone: "warn",
+              onConfirm: () => { setDialog(null); switchTo(); }
+            });
+            return;
+          }
+          switchTo();
+          return;
+        }
+        setNotice(null);
+        setSelectedId(id);
+      }
+
+      async function applySelectedOnly() {
+        if (busy || editing || !viewWorkflow || isActive) return;
+        setNotice(null);
+        setBusy("apply");
+        try {
+          const result = await wfRequest({ action: "apply", workflowId: viewWorkflow.id });
+          if (!mountedRef.current) return;
+          setCatalog(result);
+          showNotice("ok", wfFormat(tx("workflow.applyOk"), { name: wfDisplayName(viewWorkflow, english) }));
+        } catch (error) {
+          if (!mountedRef.current) return;
+          showNotice("error", (error && error.message) || tx("workflow.errorDefault"));
+        } finally {
+          if (mountedRef.current) setBusy(null);
+        }
+      }
+
+      async function saveDraftAction({ activate, startAfter }) {
+        if (busy || !draft) return;
+        if (!String(draft.name || "").trim()) {
+          showNotice("error", tx("workflow.nameRequired"));
+          return;
+        }
+        setNotice(null);
+        setBusy(startAfter ? "start" : activate ? "saveApply" : "save");
+        try {
+          const result = await wfRequest({
+            action: "save",
+            workflow: { ...draft },
+            activate: Boolean(activate)
+          });
+          if (!mountedRef.current) return;
+          const savedId = result.savedWorkflowId || draft.id || null;
+          const savedName = String(draft.name || "").trim();
+          setCatalog(result);
+          setSelectedId(savedId);
+          exitEditing();
+          showNotice(
+            "ok",
+            activate
+              ? wfFormat(tx("workflow.saveOk"), { name: savedName })
+              : wfFormat(tx("workflow.saveOnlyOk"), { name: savedName })
+          );
+          if (startAfter && !startSessionNow()) showStartFallback();
+        } catch (error) {
+          if (!mountedRef.current) return;
+          showNotice("error", (error && error.message) || tx("workflow.errorDefault"));
+        } finally {
+          if (mountedRef.current) setBusy(null);
+        }
+      }
+
+      async function applyAndStart() {
+        if (busy) return;
+        if (editing) {
+          await saveDraftAction({ activate: true, startAfter: true });
+          return;
+        }
+        if (!viewWorkflow) return;
+        if (isActive) {
+          setNotice(null);
+          if (!startSessionNow()) showStartFallback();
+          return;
+        }
+        setNotice(null);
+        setBusy("start");
+        try {
+          const result = await wfRequest({ action: "apply", workflowId: viewWorkflow.id });
+          if (!mountedRef.current) return;
+          setCatalog(result);
+          if (!startSessionNow()) showStartFallback();
+          else showNotice("ok", wfFormat(tx("workflow.applyOk"), { name: wfDisplayName(viewWorkflow, english) }));
+        } catch (error) {
+          if (!mountedRef.current) return;
+          showNotice("error", (error && error.message) || tx("workflow.errorDefault"));
+        } finally {
+          if (mountedRef.current) setBusy(null);
+        }
+      }
+
+      async function deleteSelected() {
+        if (busy || !viewWorkflow || viewWorkflow.builtin) return;
+        const workflowId = viewWorkflow.id;
+        setNotice(null);
+        setBusy("delete");
+        try {
+          const result = await wfRequest({ action: "delete", workflowId });
+          if (!mountedRef.current) return;
+          setCatalog(result);
+          setSelectedId(result.activeWorkflowId || result.defaultWorkflowId || null);
+          if (editing && draft && draft.id === workflowId) exitEditing();
+          showNotice("ok", tx("workflow.deleteOk"));
+        } catch (error) {
+          if (!mountedRef.current) return;
+          showNotice("error", (error && error.message) || tx("workflow.errorDefault"));
+        } finally {
+          if (mountedRef.current) setBusy(null);
+        }
+      }
+
+      async function resetWorkflows() {
+        if (busy) return;
+        setNotice(null);
+        setBusy("reset");
+        try {
+          const result = await wfRequest({ action: "reset" });
+          if (!mountedRef.current) return;
+          setCatalog(result);
+          setSelectedId(result.activeWorkflowId || result.defaultWorkflowId || null);
+          exitEditing();
+          showNotice("ok", tx("workflow.resetOk"));
+        } catch (error) {
+          if (!mountedRef.current) return;
+          showNotice("error", (error && error.message) || tx("workflow.errorDefault"));
+        } finally {
+          if (mountedRef.current) setBusy(null);
+        }
+      }
+
+      function requestDelete() {
+        if (!viewWorkflow || viewWorkflow.builtin) return;
+        setDialog({
+          title: tx("workflow.deleteTitle"),
+          body: tx("workflow.deleteBody"),
+          cancelLabel: tx("workflow.cancel"),
+          confirmLabel: tx("workflow.confirmDelete"),
+          tone: "danger",
+          onConfirm: () => { setDialog(null); void deleteSelected(); }
+        });
+      }
+
+      function requestReset() {
+        setDialog({
+          title: tx("workflow.resetTitle"),
+          body: tx("workflow.resetBody"),
+          cancelLabel: tx("workflow.cancel"),
+          confirmLabel: tx("workflow.confirmReset"),
+          tone: "danger",
+          onConfirm: () => { setDialog(null); void resetWorkflows(); }
+        });
+      }
+
+      React.useEffect(() => {
+        mountedRef.current = true;
+        void loadCatalog(true);
+        return () => {
+          mountedRef.current = false;
+          catalogSeqRef.current += 1;
+          previewSeqRef.current += 1;
+        };
+      }, []);
+
+      React.useEffect(() => {
+        if (!catalog || !focusWorkflow) {
+          previewSeqRef.current += 1;
+          setPreview(null);
+          setPreviewLoading(false);
+          setPreviewError(null);
+          return undefined;
+        }
+        if (editing && !String((draft && draft.name) || "").trim()) {
+          previewSeqRef.current += 1;
+          setPreview(null);
+          setPreviewLoading(false);
+          setPreviewError(tx("workflow.nameRequired"));
+          return undefined;
+        }
+        const requestId = ++previewSeqRef.current;
+        const payload = { ...focusWorkflow };
+        delete payload.readiness;
+        setPreview(null);
+        setPreviewError(null);
+        setPreviewLoading(true);
+        const timer = setTimeout(() => {
+          void (async () => {
+            try {
+              const result = await wfRequest({ action: "preview", workflow: payload });
+              if (!mountedRef.current || requestId !== previewSeqRef.current) return;
+              setPreview(result);
+            } catch (error) {
+              if (!mountedRef.current || requestId !== previewSeqRef.current) return;
+              setPreview(null);
+              setPreviewError((error && error.message) || tx("workflow.errorDefault"));
+            } finally {
+              if (mountedRef.current && requestId === previewSeqRef.current) setPreviewLoading(false);
+            }
+          })();
+        }, editing ? 240 : 0);
+        return () => clearTimeout(timer);
+      }, [catalog, editing, draft, selectedId]);
+
+      React.useEffect(() => {
+        if (!openPicker) return undefined;
+        const closeOutside = (event) => {
+          const target = event.target;
+          if (target && typeof target.closest === "function" && target.closest('[data-wf-picker="' + openPicker + '"]')) return;
+          setOpenPicker(null);
+        };
+        const closeOnEscape = (event) => {
+          if (event.key === "Escape") setOpenPicker(null);
+        };
+        document.addEventListener("pointerdown", closeOutside);
+        document.addEventListener("keydown", closeOnEscape);
+        return () => {
+          document.removeEventListener("pointerdown", closeOutside);
+          document.removeEventListener("keydown", closeOnEscape);
+        };
+      }, [openPicker]);
+
+      React.useEffect(() => {
+        if (!notice || notice.tone === "error") return undefined;
+        const timer = setTimeout(() => {
+          if (mountedRef.current) setNotice(null);
+        }, 5200);
+        return () => clearTimeout(timer);
+      }, [notice]);
+
+      function renderHero() {
+        const activeName = activeWorkflow ? wfDisplayName(activeWorkflow, english) : tx("workflow.loading");
+        return h(
+          "section",
+          { className: "wf-hero" },
+          h(
+            "div",
+            { className: "wf-hero-copy" },
+            h(
+              "span",
+              { className: "wf-kicker" },
+              h("span", { className: "wf-kicker-dot", "aria-hidden": true }),
+              tx("workflow.kicker")
+            ),
+            h("h2", { className: "wf-hero-title" }, tx("workflow.heroTitle")),
+            h("p", { className: "wf-hero-intro" }, tx("workflow.heroIntro")),
+            h(
+              "div",
+              { className: "wf-hero-meta" },
+              h(
+                "span",
+                { className: "wf-active-pill" },
+                h("span", { className: "wf-active-dot", "aria-hidden": true }),
+                h("span", { className: "wf-active-label" }, tx("workflow.activeNow")),
+                h("strong", null, activeName)
+              ),
+              h("span", { className: "wf-hero-caption" }, tx("workflow.activeHint"))
+            )
+          ),
+          activeWorkflow
+            ? h(
+                "div",
+                { className: "wf-orbit", "aria-hidden": true },
+                h("span", { className: "wf-orbit-ring" }),
+                activeAgentIds.slice(0, 4).map((id, index) =>
+                  h(
+                    "span",
+                    { key: id, className: "wf-orbit-avatar wf-orbit-" + (index + 1) },
+                    h(WfAvatar, { agent: agentsById[id], size: 56 })
+                  )
+                ),
+                h("span", { className: "wf-orbit-core" }, h(Icon, { d: ICONS.spark, size: 23 }))
+              )
+            : null
+        );
+      }
+
+      if (!catalog) {
+        return h(
+          "div",
+          { className: "chllm-sota-workflow" },
+          renderHero(),
+          loading
+            ? h(
+                "div",
+                { className: "wf-loading", role: "status" },
+                h("span", { className: "wf-spinner", "aria-hidden": true }),
+                h("span", null, tx("workflow.loading"))
+              )
+            : h(
+                "div",
+                { className: "wf-load-error", role: "alert" },
+                h("div", { className: "wf-load-error-icon", "aria-hidden": true }, h(Icon, { d: ICONS.warn, size: 22 })),
+                h("h3", null, tx("workflow.loadError")),
+                loadError ? h("p", null, loadError) : null,
+                h(
+                  "button",
+                  { type: "button", className: "wf-btn wf-btn-primary", onClick: () => void loadCatalog(true) },
+                  h(Icon, { d: ICONS.refresh, size: 14 }),
+                  tx("workflow.retry")
+                )
+              )
+        );
+      }
+
+      function renderCard(workflow, index) {
+        const workflowName = wfDisplayName(workflow, english);
+        const workflowTagline = wfDisplayTagline(workflow, english);
+        const cardReadiness = wfLocalReadiness(workflow, agentsById);
+        const usedIds = wfUsedAgentIds(workflow);
+        const isSelected = workflow.id === selectedId;
+        const isDefault = workflow.id === catalog.defaultWorkflowId;
+        const isCurrent = workflow.id === catalog.activeWorkflowId;
+        const isCustom = !workflow.builtin;
+        return h(
+          "button",
+          {
+            key: workflow.id,
+            type: "button",
+            className:
+              "wf-card" +
+              (isSelected ? " is-selected" : "") +
+              (isCurrent ? " is-active" : ""),
+            "aria-pressed": isSelected ? "true" : "false",
+            onClick: () => selectWorkflow(workflow.id),
+            title: workflowTagline || workflowName
+          },
+          h(
+            "span",
+            { className: "wf-card-top" },
+            h("span", { className: "wf-card-index", "aria-hidden": true }, String(index + 1).padStart(2, "0")),
+            h(
+              "span",
+              { className: "wf-card-badges" },
+              isDefault ? h("span", { className: "wf-badge is-default" }, tx("workflow.defaultBadge")) : null,
+              isCurrent ? h("span", { className: "wf-badge is-current" }, tx("workflow.currentBadge")) : null,
+              isCustom ? h("span", { className: "wf-badge is-custom" }, tx("workflow.customBadge")) : null
+            )
+          ),
+          h("span", { className: "wf-card-name" }, workflowName),
+          h("span", { className: "wf-card-tagline" }, workflowTagline),
+          h(
+            "span",
+            { className: "wf-card-bottom" },
+            h(WfAvatarStack, { ids: usedIds, agentMap: agentsById, size: 25, max: 4 }),
+            h(
+              "span",
+              { className: "wf-card-ready " + (cardReadiness.ready ? "is-ready" : "is-warn") },
+              h("span", { className: "wf-dot " + (cardReadiness.ready ? "is-ok" : "is-warn"), "aria-hidden": true }),
+              cardReadiness.ready
+                ? tx("workflow.ready")
+                : wfFormat(tx("workflow.issueCount"), { count: cardReadiness.issues.length })
+            )
+          )
+        );
+      }
+
+      function renderLibrary() {
+        const builtinWorkflows = workflows.filter((workflow) => workflow.builtin);
+        const customWorkflows = workflows.filter((workflow) => !workflow.builtin);
+        return h(
+          "aside",
+          { className: "wf-library", "aria-label": tx("workflow.libraryTitle") },
+          h(
+            "div",
+            { className: "wf-library-head" },
+            h(
+              "div",
+              null,
+              h("span", { className: "wf-section-kicker" }, tx("workflow.libraryKicker")),
+              h("h3", { className: "wf-section-title" }, tx("workflow.libraryTitle"))
+            ),
+            editing
+              ? h("span", { className: "wf-editing-chip" }, tx("workflow.editEyebrow"))
+              : h(
+                  "button",
+                  { type: "button", className: "wf-new-btn", onClick: beginNew, disabled: Boolean(busy) },
+                  h(Icon, { d: ICONS.plus, size: 14 }),
+                  tx("workflow.new")
+                )
+          ),
+          h(
+            "div",
+            { className: "wf-lib-group" },
+            h("div", { className: "wf-lib-group-label" }, tx("workflow.builtinGroup"), h("span", null, builtinWorkflows.length)),
+            h(
+              "div",
+              { className: "wf-card-grid" },
+              builtinWorkflows.map((workflow) => renderCard(workflow, workflows.indexOf(workflow)))
+            )
+          ),
+          customWorkflows.length
+            ? h(
+                "div",
+                { className: "wf-lib-group" },
+                h("div", { className: "wf-lib-group-label" }, tx("workflow.customGroup"), h("span", null, customWorkflows.length)),
+                h(
+                  "div",
+                  { className: "wf-card-grid" },
+                  customWorkflows.map((workflow) => renderCard(workflow, workflows.indexOf(workflow)))
+                )
+              )
+            : h("p", { className: "wf-lib-empty" }, tx("workflow.customEmpty")),
+          h(
+            "div",
+            { className: "wf-library-footer" },
+            showReset && !editing
+              ? h(
+                  "button",
+                  { type: "button", className: "wf-link-btn", onClick: requestReset, disabled: Boolean(busy) },
+                  h(Icon, { d: ICONS.refresh, size: 13 }),
+                  tx("workflow.reset")
+                )
+              : h("span", { className: "wf-library-count" }, wfFormat(tx("workflow.workflowCount"), { count: workflows.length }))
+          )
+        );
+      }
+
+      function renderRoleControl(slotId) {
+        const slot = slotsById[slotId] || { id: slotId, label: slotId, labelEn: slotId };
+        if (editing) {
+          return h(WfRolePicker, {
+            key: slotId,
+            slot,
+            workflow: draft,
+            agents,
+            agentMap: agentsById,
+            english,
+            tx,
+            open: openPicker === slotId,
+            onToggle: () => setOpenPicker((previous) => (previous === slotId ? null : slotId)),
+            onChoose: (value) => chooseSlot(slotId, value)
+          });
+        }
+        return h(WfReadonlyRole, {
+          key: slotId,
+          slot,
+          workflow: focusWorkflow,
+          agentMap: agentsById,
+          english,
+          tx
+        });
+      }
+
+      function renderActionButtons(extraClass) {
+        const buttons = [];
+        if (editing) {
+          buttons.push(h(
+            "button",
+            {
+              key: "save-apply",
+              type: "button",
+              className: "wf-btn wf-btn-primary",
+              disabled: Boolean(busy),
+              onClick: () => void saveDraftAction({ activate: true, startAfter: false })
+            },
+            busy === "saveApply" ? h("span", { className: "wf-spinner wf-spinner-small", "aria-hidden": true }) : h(Icon, { d: ICONS.check, size: 14 }),
+            busy === "saveApply" ? tx("workflow.saving") : tx("workflow.saveApply")
+          ));
+          buttons.push(h(
+            "button",
+            {
+              key: "save",
+              type: "button",
+              className: "wf-btn",
+              disabled: Boolean(busy),
+              onClick: () => void saveDraftAction({ activate: false, startAfter: false })
+            },
+            busy === "save" ? h("span", { className: "wf-spinner wf-spinner-small", "aria-hidden": true }) : h(Icon, { d: ICONS.copy, size: 14 }),
+            busy === "save" ? tx("workflow.saving") : tx("workflow.saveOnly")
+          ));
+          buttons.push(h(
+            "button",
+            {
+              key: "cancel",
+              type: "button",
+              className: "wf-btn wf-btn-ghost",
+              disabled: Boolean(busy),
+              onClick: requestCancel
+            },
+            tx("workflow.cancel")
+          ));
+        } else {
+          buttons.push(h(
+            "button",
+            {
+              key: "start",
+              type: "button",
+              className: "wf-btn wf-btn-primary",
+              disabled: Boolean(busy),
+              onClick: () => void applyAndStart()
+            },
+            busy === "start" ? h("span", { className: "wf-spinner wf-spinner-small", "aria-hidden": true }) : h(Icon, { d: ICONS.play, size: 14 }),
+            busy === "start" ? tx("workflow.starting") : tx("workflow.applyAndStart")
+          ));
+          buttons.push(h(
+            "button",
+            {
+              key: "apply",
+              type: "button",
+              className: "wf-btn",
+              disabled: Boolean(busy) || isActive,
+              onClick: () => void applySelectedOnly()
+            },
+            h(Icon, { d: isActive ? ICONS.check : ICONS.arrowRight, size: 14 }),
+            isActive ? tx("workflow.applied") : busy === "apply" ? tx("workflow.applying") : tx("workflow.apply")
+          ));
+          if (viewWorkflow && viewWorkflow.builtin) {
+            buttons.push(h(
+              "button",
+              {
+                key: "copy-edit",
+                type: "button",
+                className: "wf-btn wf-btn-ghost",
+                disabled: Boolean(busy),
+                onClick: beginCopy
+              },
+              h(Icon, { d: ICONS.copy, size: 14 }),
+              tx("workflow.copyEdit")
+            ));
+          } else if (viewWorkflow) {
+            buttons.push(h(
+              "button",
+              {
+                key: "edit",
+                type: "button",
+                className: "wf-btn wf-btn-ghost",
+                disabled: Boolean(busy),
+                onClick: beginEdit
+              },
+              h(Icon, { d: ICONS.edit, size: 14 }),
+              tx("workflow.edit")
+            ));
+            buttons.push(h(
+              "button",
+              {
+                key: "delete",
+                type: "button",
+                className: "wf-btn wf-btn-danger-ghost",
+                disabled: Boolean(busy),
+                onClick: requestDelete
+              },
+              h(Icon, { d: ICONS.trash, size: 14 }),
+              tx("workflow.delete")
+            ));
+          }
+        }
+        return h("div", { className: "wf-actions" + (extraClass ? " " + extraClass : "") }, ...buttons);
+      }
+
+      function renderBadges(workflow) {
+        const badges = [];
+        if (workflow.id && workflow.id === catalog.defaultWorkflowId) {
+          badges.push(h("span", { key: "default", className: "wf-badge is-default" }, tx("workflow.defaultBadge")));
+        }
+        if (workflow.id && workflow.id === catalog.activeWorkflowId) {
+          badges.push(h("span", { key: "current", className: "wf-badge is-current" }, tx("workflow.currentBadge")));
+        }
+        if (!workflow.builtin) {
+          badges.push(h("span", { key: "custom", className: "wf-badge is-custom" }, tx("workflow.customBadge")));
+        }
+        return h("div", { className: "wf-badges" }, ...badges);
+      }
+
+      function renderFlow(workflow) {
+        const parallel = workflow.parallel !== false;
+        const requirementsEnabled = Boolean(workflow.requirements);
+        const reviewerEnabled = Boolean(workflow.reviewer);
+        const videoEnabled = Boolean(workflow.video);
+        const backendEnabled = Boolean(workflow.backend);
+        const frontendEnabled = Boolean(workflow.frontend);
+        const buildOff = !backendEnabled && !frontendEnabled;
+        const phaseControl = editing
+          ? h(
+              "div",
+              { className: "wf-parallel-control" },
+              h("span", { className: "wf-parallel-label" }, tx("workflow.parallel")),
+              h(WfSwitch, {
+                checked: parallel,
+                onChange: (value) => updateDraft({ parallel: value }),
+                label: tx("workflow.parallel"),
+                disabled: Boolean(busy)
+              })
+            )
+          : h(
+              "span",
+              { className: "wf-parallel-chip" + (parallel ? " is-on" : "") },
+              parallel ? tx("workflow.parallelOn") : tx("workflow.parallelOff")
+            );
+
+        const lanes = ["backend", "frontend"].map((slotId) => {
+          const enabled = Boolean(workflow[slotId]);
+          return h(
+            "div",
+            { key: slotId, className: "wf-lane" + (enabled ? "" : " is-off") },
+            h("div", { className: "wf-lane-title" }, tx(slotId === "backend" ? "workflow.laneBackend" : "workflow.laneFrontend")),
+            renderRoleControl(slotId)
+          );
+        });
+
+        return h(
+          "div",
+          { className: "wf-flow", "aria-label": tx("workflow.flowLabel") },
+          h(
+            WfPhase,
+            {
+              step: "01",
+              title: tx("workflow.stageRequirements"),
+              description: requirementsEnabled ? tx("workflow.stageDescRequirements") : tx("workflow.stageDescRequirementsOff"),
+              off: !requirementsEnabled
+            },
+            renderRoleControl("requirements"),
+            requirementsEnabled
+              ? h(
+                  "div",
+                  { className: "wf-flow-note" },
+                  h(Icon, { d: ICONS.arrowRight, size: 13 }),
+                  h("span", null, tx("workflow.handoffHint"))
+                )
+              : null
+          ),
+          h(
+            WfPhase,
+            {
+              step: "02",
+              title: tx("workflow.stagePlanning"),
+              description: tx("workflow.stageDescPlanning")
+            },
+            renderRoleControl("manager")
+          ),
+          h(
+            WfPhase,
+            {
+              step: "03",
+              title: tx(parallel ? "workflow.stageBuild" : "workflow.stageBuildSeq"),
+              description: tx(parallel ? "workflow.stageDescBuild" : "workflow.stageDescBuildSeq"),
+              control: phaseControl,
+              off: buildOff
+            },
+            h("div", { className: "wf-lanes" }, ...lanes)
+          ),
+          h(
+            WfPhase,
+            {
+              step: "04",
+              title: tx("workflow.stageReview"),
+              description: reviewerEnabled ? tx("workflow.stageDescReview") : tx("workflow.stageDescReviewOff"),
+              off: !reviewerEnabled
+            },
+            renderRoleControl("reviewer"),
+            reviewerEnabled
+              ? h(
+                  "div",
+                  { className: "wf-flow-note" },
+                  h(Icon, { d: ICONS.refresh, size: 13 }),
+                  h("span", null, workflow.reviewer === "self" ? tx("workflow.reviewSelfNote") : tx("workflow.reviewLoop"))
+                )
+              : null
+          ),
+          h(
+            WfPhase,
+            {
+              step: "05",
+              title: tx("workflow.stageVideo"),
+              description: videoEnabled ? tx("workflow.stageDescVideo") : tx("workflow.stageDescVideoOff"),
+              off: !videoEnabled
+            },
+            renderRoleControl("video")
+          )
+        );
+      }
+
+      function renderPromptPanel() {
+        const prompts = preview && preview.prompts ? preview.prompts : null;
+        const hasRequirements = Boolean(prompts && prompts.requirements);
+        const effectiveTab = promptTab === "requirements" && !hasRequirements ? "manager" : promptTab;
+        const activeText = prompts
+          ? effectiveTab === "requirements"
+            ? prompts.requirements
+            : prompts.manager
+          : null;
+        const tabs = hasRequirements && prompts && prompts.manager
+          ? h(
+              "div",
+              { className: "wf-prompt-tabs", role: "tablist", "aria-label": tx("workflow.promptTitle") },
+              h(
+                "button",
+                {
+                  type: "button",
+                  role: "tab",
+                  "aria-selected": effectiveTab === "requirements" ? "true" : "false",
+                  className: "wf-prompt-tab" + (effectiveTab === "requirements" ? " is-active" : ""),
+                  onClick: () => setPromptTab("requirements")
+                },
+                tx("workflow.promptRequirementsTab")
+              ),
+              h(
+                "button",
+                {
+                  type: "button",
+                  role: "tab",
+                  "aria-selected": effectiveTab === "manager" ? "true" : "false",
+                  className: "wf-prompt-tab" + (effectiveTab === "manager" ? " is-active" : ""),
+                  onClick: () => setPromptTab("manager")
+                },
+                tx("workflow.promptLeadTab")
+              )
+            )
+          : null;
+        return h(
+          "div",
+          { className: "wf-prompt-panel" },
+          h(
+            "button",
+            {
+              type: "button",
+              className: "wf-prompt-toggle",
+              "aria-expanded": promptOpen ? "true" : "false",
+              onClick: () => setPromptOpen((value) => !value)
+            },
+            h("span", { className: "wf-prompt-icon", "aria-hidden": true }, h(Icon, { d: ICONS.info, size: 16 })),
+            h(
+              "span",
+              { className: "wf-prompt-toggle-copy" },
+              h("span", { className: "wf-prompt-toggle-title" }, tx("workflow.promptTitle")),
+              h("span", { className: "wf-prompt-toggle-desc" }, tx("workflow.promptDesc"))
+            ),
+            h(
+              "span",
+              { className: "wf-prompt-toggle-chevron" + (promptOpen ? " is-open" : ""), "aria-hidden": true },
+              h(Icon, { d: ICONS.chevron, size: 16 })
+            )
+          ),
+          promptOpen
+            ? h(
+                "div",
+                { className: "wf-prompt-body" },
+                previewLoading
+                  ? h(
+                      "div",
+                      { className: "wf-prompt-loading", role: "status" },
+                      h("span", { className: "wf-spinner wf-spinner-small", "aria-hidden": true }),
+                      tx("workflow.promptLoading")
+                    )
+                  : previewError
+                    ? h("div", { className: "wf-prompt-error", role: "alert" }, previewError)
+                    : prompts
+                      ? h(
+                          React.Fragment,
+                          null,
+                          tabs,
+                          activeText
+                            ? h(
+                                "pre",
+                                {
+                                  className: "wf-prompt-pre",
+                                  tabIndex: 0,
+                                  "aria-label": effectiveTab === "requirements" ? tx("workflow.promptRequirementsTab") : tx("workflow.promptLeadTab")
+                                },
+                                activeText
+                              )
+                            : h("div", { className: "wf-prompt-error" }, tx("workflow.promptUnavailable"))
+                        )
+                      : h("div", { className: "wf-prompt-error" }, tx("workflow.promptUnavailable"))
+              )
+            : null
+        );
+      }
+
+      const visibleWorkflow = focusWorkflow;
+      if (!visibleWorkflow) {
+        return h("div", { className: "chllm-sota-workflow" }, renderHero());
+      }
+      const visibleName = wfDisplayName(visibleWorkflow, english);
+      const visibleTagline = wfDisplayTagline(visibleWorkflow, english);
+      const visibleDescription = wfDisplayDescription(visibleWorkflow, english);
+      const readiness = focusReadiness || { ready: true, issues: [] };
+      const copyOf = editOrigin && editOrigin.type === "copy" ? editOrigin.name : null;
+
+      return h(
+        React.Fragment,
+        null,
+        h(
+          "div",
+          {
+            className: "chllm-sota-workflow",
+            inert: dialog ? "" : undefined,
+            "aria-hidden": dialog ? "true" : undefined
+          },
+          renderHero(),
+          notice
+            ? h(
+                "div",
+                { className: "wf-notice is-" + notice.tone, role: notice.tone === "error" ? "alert" : "status" },
+                h(Icon, { d: notice.tone === "ok" ? ICONS.check : ICONS.warn, size: 16 }),
+                h("span", { className: "wf-notice-text" }, notice.text),
+                h(
+                  "button",
+                  {
+                    type: "button",
+                    className: "wf-notice-close",
+                    "aria-label": tx("initClose"),
+                    onClick: () => setNotice(null)
+                  },
+                  h(Icon, { d: ICONS.close, size: 14 })
+                )
+              )
+            : null,
+          h(
+            "div",
+            { className: "wf-layout" },
+            renderLibrary(),
+            h(
+              "section",
+              { className: "wf-stage" + (editing ? " is-editing" : ""), "aria-label": visibleName },
+              h(
+                "div",
+                { className: "wf-stage-head" },
+                h(
+                  "div",
+                  { className: "wf-stage-head-copy" },
+                  h(
+                    "div",
+                    { className: "wf-stage-overline" },
+                    h("span", { className: "wf-stage-overline-dot", "aria-hidden": true }),
+                    editing ? tx("workflow.editEyebrow") : tx("workflow.previewEyebrow"),
+                    copyOf ? h("span", { className: "wf-stage-overline-sep" }, "·") : null,
+                    copyOf ? h("span", { className: "wf-stage-origin" }, wfFormat(tx("workflow.copyOf"), { name: copyOf })) : null
+                  ),
+                  editing
+                    ? h("input", {
+                        ref: nameInputRef,
+                        className: "wf-title-input",
+                        value: draft.name || "",
+                        maxLength: 80,
+                        placeholder: tx("workflow.namePlaceholder"),
+                        "aria-label": tx("workflow.nameLabel"),
+                        onChange: (event) => updateDraft({ name: event.target.value })
+                      })
+                    : h("h3", { className: "wf-stage-title" }, visibleName),
+                  editing
+                    ? h("p", { className: "wf-stage-edit-hint" }, tx("workflow.editHint"))
+                    : h("p", { className: "wf-stage-tagline" }, visibleTagline)
+                ),
+                h("div", { className: "wf-stage-head-side" }, renderBadges(visibleWorkflow))
+              ),
+              editing
+                ? h(
+                    "div",
+                    { className: "wf-meta-fields" },
+                    h(
+                      "label",
+                      { className: "wf-field" },
+                      h("span", { className: "wf-field-label" }, tx("workflow.taglineLabel")),
+                      h("input", {
+                        className: "wf-field-input",
+                        value: draft.tagline || "",
+                        maxLength: 160,
+                        placeholder: tx("workflow.taglinePlaceholder"),
+                        onChange: (event) => updateDraft({ tagline: event.target.value })
+                      })
+                    ),
+                    h(
+                      "label",
+                      { className: "wf-field wf-field-wide" },
+                      h("span", { className: "wf-field-label" }, tx("workflow.descriptionLabel")),
+                      h("textarea", {
+                        className: "wf-field-textarea",
+                        rows: 2,
+                        value: draft.description || "",
+                        maxLength: 600,
+                        placeholder: tx("workflow.descriptionPlaceholder"),
+                        onChange: (event) => updateDraft({ description: event.target.value })
+                      })
+                    ),
+                    h(
+                      "label",
+                      { className: "wf-field wf-field-wide" },
+                      h("span", { className: "wf-field-label" }, tx("workflow.customPromptLabel")),
+                      h("textarea", {
+                        className: "wf-field-textarea",
+                        rows: 3,
+                        value: draft.customPrompt || "",
+                        maxLength: 6000,
+                        placeholder: tx("workflow.customPromptPlaceholder"),
+                        onChange: (event) => updateDraft({ customPrompt: event.target.value })
+                      }),
+                      h("span", { className: "wf-field-hint" }, tx("workflow.customPromptHint"))
+                    )
+                  )
+                : visibleDescription
+                  ? h("p", { className: "wf-stage-desc" }, visibleDescription)
+                  : null,
+              editing ? renderActionButtons("wf-actions-top") : renderActionButtons(),
+              !editing && !readiness.ready
+                ? h(
+                    "div",
+                    { className: "wf-warning-strip", role: "note" },
+                    h("span", { className: "wf-warning-icon", "aria-hidden": true }, h(Icon, { d: ICONS.warn, size: 16 })),
+                    h(
+                      "div",
+                      { className: "wf-warning-copy" },
+                      h("strong", null, tx("workflow.readinessWarning")),
+                      readiness.issues.map((issue) => {
+                        const slot = slotsById[issue.slot];
+                        const slotName = slot ? (english ? slot.labelEn || slot.label : slot.label) : issue.slot;
+                        const agent = agentsById[issue.agentId];
+                        const agentName = agent ? agent.name : issue.agentId;
+                        return h(
+                          "span",
+                          { className: "wf-warning-line", key: issue.slot + ":" + issue.agentId },
+                          slotName + " · " + agentName + (issue.reason ? " — " + issue.reason : "")
+                        );
+                      })
+                    )
+                  )
+                : null,
+              h("div", { className: "wf-flow-wrap" }, renderFlow(visibleWorkflow)),
+              h("p", { className: "wf-scope-note" }, h(Icon, { d: ICONS.info, size: 14 }), h("span", null, tx("workflow.scopeNote"))),
+              renderPromptPanel(),
+              editing ? renderActionButtons("wf-actions-bottom") : null
+            )
+          )
+        ),
+        dialog
+          ? h(WfConfirmDialog, {
+              dialog,
+              onClose: () => setDialog(null)
+            })
+          : null
+      );
+    }
+
+    function Page({ t, startNewSession }) {
       const [activeId, setActiveId] = React.useState(DEFAULT_ITEM_ID);
       const [status, setStatus] = React.useState(null);
       const [offline, setOffline] = React.useState(false);
@@ -1302,8 +4761,11 @@ window.__ModuleLoader__.load({
         typeof t === "function"
           ? t
           : (key) => dictionaries.zh[key] || dictionaries.en[key] || key;
+      const english = tx("initialize") === dictionaries.en.initialize;
       const activeItem =
-        navigationItems.find((item) => item.id === activeId) || navigationItems[1];
+        navigationItems.find((item) => item.id === activeId)
+        || navigationItems.find((item) => item.id === DEFAULT_ITEM_ID)
+        || navigationItems[1];
       const baseCharacter = CHARACTERS[activeItem.id] || null;
       let character = baseCharacter;
       if (baseCharacter) {
@@ -1363,7 +4825,7 @@ window.__ModuleLoader__.load({
           {
             className: "chllm-sota-nav",
             "aria-label": tx("panel"),
-            inert: initOpen || undefined,
+            inert: initOpen ? "" : undefined,
             "aria-hidden": initOpen ? "true" : undefined
           },
           h(
@@ -1388,8 +4850,15 @@ window.__ModuleLoader__.load({
                 "aria-current": activeItem.id === item.id ? "page" : undefined,
                 onClick: () => setActiveId(item.id)
               },
-              item.id === "intro"
-                ? h("span", { className: "chllm-sota-nav-icon" }, h(Icon, { d: ICONS.intro, size: 18 }))
+              item.id === "intro" || item.id === "workflow"
+                ? h(
+                    "span",
+                    {
+                      className: "chllm-sota-nav-icon" + (item.id === "workflow" ? " is-workflow" : ""),
+                      "aria-hidden": true
+                    },
+                    h(Icon, { d: item.id === "workflow" ? ICONS.workflow : ICONS.intro, size: 18 })
+                  )
                 : h("img", {
                     className: "chllm-sota-avatar",
                     src: ASSETS[item.id + ".avatar"],
@@ -1435,12 +4904,14 @@ window.__ModuleLoader__.load({
           "div",
           {
             className: "chllm-sota-main",
-            inert: initOpen || undefined,
+            inert: initOpen ? "" : undefined,
             "aria-hidden": initOpen ? "true" : undefined
           },
           character
             ? h(CharacterView, { character, tx, checking, onRecheck: recheck, sourceNote })
-            : h(IntroView, { tx })
+            : activeItem.id === "workflow"
+              ? h(WorkflowStudio, { tx, english, startNewSession })
+              : h(IntroView, { tx })
         ),
         initOpen
           ? h(InitializationDialog, {
@@ -1463,10 +4934,31 @@ window.__ModuleLoader__.load({
       );
       const t = ctx.locale.bind(NS);
 
+      function startNewSession() {
+        let service = null;
+        try {
+          service = (typeof ctx.get === "function" ? ctx.get("uiWorkspace") : null) || ctx.uiWorkspace || null;
+        } catch (_error) {
+          service = null;
+        }
+        if (!service || typeof service.startSession !== "function") return false;
+        try {
+          service.startSession();
+          return true;
+        } catch (error) {
+          console.warn("chllm-sota: could not start a new session:", error);
+          return false;
+        }
+      }
+
+      function PageWithStart(props) {
+        return h(Page, { ...props, startNewSession });
+      }
+
       ctx.slots.inject("main", () =>
         ctx.slots.register(
           { name: "main", key: "chllm-sota", locale: NS },
-          Page
+          PageWithStart
         )
       );
 

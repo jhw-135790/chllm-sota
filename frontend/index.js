@@ -1,7 +1,9 @@
 import { execFile, spawn } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
 import { existsSync } from 'node:fs'
-import { extname, isAbsolute, join } from 'node:path'
+import { mkdir, readFile, rename, unlink, writeFile } from 'node:fs/promises'
+import { homedir } from 'node:os'
+import { dirname, extname, isAbsolute, join } from 'node:path'
 import { promisify } from 'node:util'
 
 /**
@@ -18,13 +20,17 @@ import { promisify } from 'node:util'
 
 export const STATUS_PATH = '/plugins/chllm-sota/status'
 export const INITIALIZE_PATH = '/plugins/chllm-sota/initialize'
+export const WORKFLOWS_PATH = '/plugins/chllm-sota/workflows'
 export const PLUGIN_NAME = '@local/chllm-sota'
-export const PLUGIN_VERSION = '0.3.0'
+export const PLUGIN_VERSION = '0.4.0'
 export const inject = ['llm', 'tools', 'subagents', 'agents']
 
 const DELEGATE_TOOL = 'team_delegate'
+const REQUIREMENTS_TOOL = 'confirm_requirements'
 const PROMPT_SECTION = 'chllm-sota:commander'
 const PROMPT_ORDER = 650
+const WORKFLOW_STORE_VERSION = 1
+const WORKFLOW_PROMPT_LIMIT = 6000
 const execFileAsync = promisify(execFile)
 
 /**
@@ -81,6 +87,204 @@ export const DEFAULT_ROLES = Object.freeze({
     reasoningEffort: 'high',
   },
 })
+
+export const DEFAULT_WORKFLOW_ID = 'standard'
+
+/**
+ * Presentation metadata for the five agent roles. A workflow assigns these
+ * agents to the manager, requirements, backend, frontend, reviewer and video
+ * slots; the base specs above remain the source of truth for routing.
+ */
+export const WORKFLOW_AGENT_META = Object.freeze({
+  commander: Object.freeze({
+    name: 'Kimi K3.1 Pro',
+    short: 'K3.1 Pro',
+    family: 'kimi',
+    description: '负责项目规划、拆解任务、统筹管理与最终验收，是整个工作流的总指挥。',
+    descriptionEn: 'Plans the project, breaks down work, coordinates the team, and owns final acceptance.',
+  }),
+  executor: Object.freeze({
+    name: 'DeepSeek V4.1 Flash',
+    short: 'V4.1 Flash',
+    family: 'deepseek',
+    description: '擅长后端、代码实现与严谨分析，适合做冷静可靠的执行者与需求参谋。',
+    descriptionEn: 'Strong at backend engineering, coding, and rigorous analysis; a calm requirements partner and executor.',
+  }),
+  reviewer: Object.freeze({
+    name: 'Kimi K3.2 Flash',
+    short: 'K3.2 Flash',
+    family: 'kimi',
+    description: '独立审查实现、接口、测试证据与风险，只向总指挥反馈修改建议。',
+    descriptionEn: 'Reviews implementation, interfaces, test evidence, and risks, and reports changes only to the lead.',
+  }),
+  designer: Object.freeze({
+    name: 'MiniMax M4',
+    short: 'MiniMax M4',
+    family: 'minimax',
+    description: '负责前端设计、界面实现与交互体验，通过 MiniMax Code CLI 执行。',
+    descriptionEn: 'Owns frontend design, interface implementation, and interaction quality through the MiniMax Code CLI.',
+  }),
+  video: Object.freeze({
+    name: 'MiniMax M4 · 视频',
+    short: 'M4 视频',
+    family: 'minimax',
+    description: '负责视频脚本、生成、剪辑或动效方案，通过 MiniMax Code CLI 执行。',
+    descriptionEn: 'Owns video scripts, generation, editing, and motion concepts through the MiniMax Code CLI.',
+  }),
+})
+
+/** Worker slots that can be offered to the manager through team_delegate. */
+export const WORKFLOW_SLOT_SPECS = Object.freeze([
+  Object.freeze({
+    slot: 'backend',
+    roleId: 'executor',
+    label: '后端实现',
+    labelEn: 'Backend',
+    purpose: '负责后端与代码实现、接口、测试和可验证交付。',
+    purposeEn: 'Backend and code implementation, interfaces, tests, and verifiable delivery.',
+  }),
+  Object.freeze({
+    slot: 'frontend',
+    roleId: 'designer',
+    label: '前端实现',
+    labelEn: 'Frontend',
+    purpose: '负责前端设计、界面实现与交互体验。',
+    purposeEn: 'Frontend design, interface implementation, and interaction quality.',
+  }),
+  Object.freeze({
+    slot: 'reviewer',
+    roleId: 'reviewer',
+    label: '独立审查',
+    labelEn: 'Review',
+    purpose: '独立审核实现、接口、测试证据与风险，并把修改建议直接反馈给总指挥。',
+    purposeEn: 'Independently reviews implementation, tests, and risks, then reports suggested changes directly to the lead.',
+  }),
+  Object.freeze({
+    slot: 'video',
+    roleId: 'video',
+    label: '视频生成',
+    labelEn: 'Video',
+    purpose: '负责视频生成、剪辑或动效方案及视频产出。',
+    purposeEn: 'Video generation, editing, and motion deliverables.',
+  }),
+])
+
+const WORKFLOW_SLOT_LABELS = Object.freeze({
+  manager: '项目总指挥',
+  requirements: '需求澄清',
+  backend: '后端实现',
+  frontend: '前端实现',
+  reviewer: '独立审查',
+  video: '视频生成',
+})
+
+const WORKFLOW_SLOT_LABELS_EN = Object.freeze({
+  manager: 'Project lead',
+  requirements: 'Requirements',
+  backend: 'Backend',
+  frontend: 'Frontend',
+  reviewer: 'Review',
+  video: 'Video',
+})
+
+const BUILTIN_WORKFLOW_DRAFTS = [
+  {
+    id: 'standard',
+    name: '标准协作',
+    nameEn: 'Standard collaboration',
+    tagline: '先厘清需求，再双线交付',
+    taglineEn: 'Clarify first, then ship in parallel',
+    description: '默认工作流：DeepSeek V4.1 Flash 先与你确认需求，Kimi K3.1 Pro 接手规划管理；DeepSeek 做后端、MiniMax M4 做前端并行开工，Kimi K3.2 Flash 独立审核并把修改意见直接反馈给总指挥。',
+    descriptionEn: 'The default: DeepSeek V4.1 Flash clarifies requirements first, then Kimi K3.1 Pro plans and coordinates. DeepSeek builds the backend while MiniMax M4 builds the frontend in parallel, and Kimi K3.2 Flash reviews and reports directly to the lead.',
+    manager: 'commander',
+    requirements: 'executor',
+    backend: 'executor',
+    frontend: 'designer',
+    reviewer: 'reviewer',
+    video: null,
+    parallel: true,
+  },
+  {
+    id: 'ds-lead',
+    name: 'DeepSeek 主理',
+    nameEn: 'DeepSeek-led duo',
+    tagline: 'DS 管全局也写后端，MiniMax 做前端',
+    taglineEn: 'DeepSeek runs the show and the backend; MiniMax builds the frontend',
+    description: '轻量二人组：DeepSeek V4.1 Flash 先与你确认需求，再兼任项目管理与后端实现；MiniMax M4 负责前端。关闭独立审查和视频，适合方向清晰、需要快速落地的项目。',
+    descriptionEn: 'A lean pair: DeepSeek V4.1 Flash confirms requirements, then leads the project and builds the backend while MiniMax M4 builds the frontend. No separate review or video, good for focused projects with a clear direction.',
+    manager: 'executor',
+    requirements: 'self',
+    backend: 'self',
+    frontend: 'designer',
+    reviewer: null,
+    video: null,
+    parallel: true,
+  },
+  {
+    id: 'rapid',
+    name: '快速双线',
+    nameEn: 'Fast parallel track',
+    tagline: '保留双线并行，关闭独立审核',
+    taglineEn: 'Parallel building without the review gate',
+    description: 'DeepSeek V4.1 Flash 澄清需求，Kimi K3.1 Pro 规划并派发，DeepSeek 与 MiniMax M4 并行完成后端和前端；不设独立审核和视频，交付更快。',
+    descriptionEn: 'DeepSeek V4.1 Flash clarifies requirements, Kimi K3.1 Pro plans and dispatches, and DeepSeek with MiniMax M4 work the backend and frontend in parallel. No review gate or video.',
+    manager: 'commander',
+    requirements: 'executor',
+    backend: 'executor',
+    frontend: 'designer',
+    reviewer: null,
+    video: null,
+    parallel: true,
+  },
+  {
+    id: 'cinema',
+    name: '全栈影像',
+    nameEn: 'Full-stack cinema',
+    tagline: '标准协作，再加上视频生成',
+    taglineEn: 'Standard collaboration plus video production',
+    description: '标准协作的全部角色，再额外启用 MiniMax M4 视频生成。适合需要同时交付前后端和演示视频的项目。',
+    descriptionEn: 'Every standard collaboration role, plus MiniMax M4 for video. Great for projects that need a frontend, a backend and a demo video.',
+    manager: 'commander',
+    requirements: 'executor',
+    backend: 'executor',
+    frontend: 'designer',
+    reviewer: 'reviewer',
+    video: 'video',
+    parallel: true,
+  },
+  {
+    id: 'direct',
+    name: '直接开工',
+    nameEn: 'Straight to build',
+    tagline: '跳过独立需求澄清，直接进入规划实施',
+    taglineEn: 'Skip discovery and go straight to planning',
+    description: '适合需求已经在对话里写清楚的项目：Kimi K3.1 Pro 直接规划与管理，DeepSeek 做后端、MiniMax M4 做前端并行实施，K3.2 独立审核。',
+    descriptionEn: 'For projects whose requirements are already clear: Kimi K3.1 Pro plans and leads, DeepSeek and MiniMax M4 build in parallel, and K3.2 reviews.',
+    manager: 'commander',
+    requirements: null,
+    backend: 'executor',
+    frontend: 'designer',
+    reviewer: 'reviewer',
+    video: null,
+    parallel: true,
+  },
+  {
+    id: 'swap',
+    name: 'Kimi 设计互换',
+    nameEn: 'Kimi design swap',
+    tagline: '让 K3.1 Pro 亲自做前端',
+    taglineEn: 'Let K3.1 Pro build the frontend',
+    description: '实验型工作流：DeepSeek 先澄清需求，K3.1 Pro 既当总指挥，也作为 DSH 原生 worker 亲自负责前端；DeepSeek 做后端，K3.2 Flash 独立审核。',
+    descriptionEn: 'An experimental workflow: DeepSeek clarifies requirements, then K3.1 Pro acts as both lead and a native DSH frontend worker. DeepSeek builds the backend and K3.2 Flash reviews.',
+    manager: 'commander',
+    requirements: 'executor',
+    backend: 'executor',
+    frontend: 'commander',
+    reviewer: 'reviewer',
+    video: null,
+    parallel: true,
+  },
+]
 
 const DELEGATE_ROLES = ['executor', 'reviewer', 'designer', 'video']
 const IMAGE_TOOL_NAMES = ['generate_image', 'generate_images', 'edit_image']
@@ -199,6 +403,148 @@ export function normalizeRoleDefinitions(rawConfig = {}) {
   return roles
 }
 
+function workflowText(value, field, limit) {
+  if (value === undefined || value === null) return ''
+  if (typeof value !== 'string') throw new Error(`工作流字段 ${field} 必须是文本。`)
+  const text = value.trim()
+  if (text.length > limit) throw new Error(`工作流字段 ${field} 不能超过 ${limit} 个字符。`)
+  return text
+}
+
+function workflowAssignment(value, slot, {
+  definitions = DEFAULT_ROLES,
+  allowNone = true,
+  allowSelf = true,
+  requireDsh = false,
+} = {}) {
+  const label = WORKFLOW_SLOT_LABELS[slot] || slot
+  if (value === undefined || value === null || value === false || value === '') {
+    if (allowNone) return null
+    throw new Error(`请为“${label}”选择一个角色。`)
+  }
+  if (value === 'self') {
+    if (allowSelf) return 'self'
+    throw new Error(`“${label}”不能由总指挥兼任。`)
+  }
+  if (typeof value !== 'string' || !definitions[value]) {
+    throw new Error(`“${label}”引用了未知的角色：${String(value)}。`)
+  }
+  if (requireDsh && definitions[value].transport !== 'dsh') {
+    throw new Error(`“${label}”必须使用 DSH 原生模型路由，不能选择 CLI Agent。`)
+  }
+  return value
+}
+
+/**
+ * Validate and normalize one workflow draft. Built-in templates and saved
+ * custom workflows share this shape; the manager and requirements slots are
+ * always DSH-native because they drive the root Session itself.
+ */
+export function normalizeWorkflowDefinition(raw, {
+  id,
+  builtin = false,
+  definitions = DEFAULT_ROLES,
+  createdAt,
+  updatedAt,
+} = {}) {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
+    throw new Error('工作流定义必须是对象。')
+  }
+  const manager = workflowAssignment(raw.manager, 'manager', {
+    definitions,
+    allowNone: false,
+    allowSelf: false,
+    requireDsh: true,
+  })
+  const requirements = workflowAssignment(raw.requirements, 'requirements', {
+    definitions,
+    allowNone: true,
+    allowSelf: true,
+    requireDsh: true,
+  })
+  const backend = workflowAssignment(raw.backend, 'backend', { definitions })
+  const frontend = workflowAssignment(raw.frontend, 'frontend', { definitions })
+  const reviewer = workflowAssignment(raw.reviewer, 'reviewer', { definitions })
+  const video = workflowAssignment(raw.video, 'video', { definitions })
+  if (raw.parallel !== undefined && typeof raw.parallel !== 'boolean') {
+    throw new Error('工作流字段 parallel 必须是布尔值。')
+  }
+
+  const name = workflowText(raw.name, 'name', 80)
+  if (!name) throw new Error('请填写工作流名称。')
+  const nameEn = workflowText(raw.nameEn, 'nameEn', 100) || name
+  const tagline = workflowText(raw.tagline, 'tagline', 160)
+  const taglineEn = workflowText(raw.taglineEn, 'taglineEn', 200) || tagline
+  const description = workflowText(raw.description, 'description', 600)
+  const descriptionEn = workflowText(raw.descriptionEn, 'descriptionEn', 800) || description
+  const customPrompt = workflowText(raw.customPrompt, 'customPrompt', WORKFLOW_PROMPT_LIMIT)
+
+  const suppliedId = nonEmptyString(id) || nonEmptyString(raw.id)
+  const resolvedId = suppliedId || `custom-${randomUUID().slice(0, 8)}`
+  if (!/^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/.test(resolvedId)) {
+    throw new Error('工作流 id 只能包含字母、数字、点、短横线和下划线，且不超过 64 个字符。')
+  }
+  if (builtin && !suppliedId) throw new Error('内置工作流必须有固定 id。')
+
+  const normalized = {
+    id: resolvedId,
+    name,
+    nameEn,
+    tagline,
+    taglineEn,
+    description,
+    descriptionEn,
+    manager,
+    requirements,
+    backend,
+    frontend,
+    reviewer,
+    video,
+    parallel: raw.parallel !== false,
+    customPrompt,
+    builtin: Boolean(builtin),
+  }
+  const created = nonEmptyString(createdAt) || nonEmptyString(raw.createdAt)
+  const updated = nonEmptyString(updatedAt) || nonEmptyString(raw.updatedAt)
+  if (created) normalized.createdAt = created
+  if (updated) normalized.updatedAt = updated
+  return normalized
+}
+
+export const BUILTIN_WORKFLOWS = Object.freeze(BUILTIN_WORKFLOW_DRAFTS.map((raw) =>
+  Object.freeze(normalizeWorkflowDefinition(raw, { id: raw.id, builtin: true }))))
+
+/** Build a workflow lookup from the immutable built-ins plus saved custom drafts. */
+export function createWorkflowRegistry(customWorkflows = [], { definitions = DEFAULT_ROLES } = {}) {
+  const workflows = new Map(BUILTIN_WORKFLOWS.map((workflow) => [workflow.id, workflow]))
+  const customs = []
+  for (const raw of Array.isArray(customWorkflows) ? customWorkflows : []) {
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) continue
+    if (!nonEmptyString(raw.id) || workflows.has(raw.id)) continue
+    try {
+      const workflow = normalizeWorkflowDefinition(raw, {
+        id: raw.id,
+        builtin: false,
+        definitions,
+        createdAt: raw.createdAt,
+        updatedAt: raw.updatedAt,
+      })
+      if (workflow.builtin || !workflow.id.startsWith('custom-') || workflows.has(workflow.id)) continue
+      workflows.set(workflow.id, workflow)
+      customs.push(workflow)
+    } catch {
+      // A stale or hand-edited custom workflow should not prevent the plugin
+      // from loading; it is skipped until a valid draft replaces it.
+    }
+  }
+  return { workflows, customWorkflows: customs }
+}
+
+export function workflowRequirementsAgentId(workflow) {
+  if (!workflow || !workflow.requirements) return null
+  return workflow.requirements === 'self' ? workflow.manager : workflow.requirements
+}
+
 function sameRoute(left, right) {
   if (!left || !right) return false
   return left.provider === right.provider
@@ -312,6 +658,7 @@ function unavailableRole(id, spec, catalog, reason) {
     label: spec.label,
     purpose: spec.purpose,
     available: false,
+    transport: 'dsh',
     requestedProvider: spec.provider,
     provider: spec.provider === 'auto' ? null : spec.provider,
     model: spec.model,
@@ -332,6 +679,7 @@ export function resolveRole(id, spec, catalog, cli = {}) {
       label: spec.label,
       purpose: spec.purpose,
       available: true,
+      transport: 'dsh',
       requestedProvider: spec.provider,
       provider: selected.provider.id,
       providerName: selected.provider.name,
@@ -363,6 +711,333 @@ export function resolveRoles(definitions, catalog, cli = {}) {
   return roles
 }
 
+/**
+ * Derived worker roles for one workflow snapshot. Slot ids stay stable
+ * (`executor` = backend, `designer` = frontend, `reviewer`, `video`) so the
+ * existing subagent plumbing works no matter which agent fills each slot.
+ */
+export function workflowDelegateRoles(workflow, agentRoles = {}) {
+  const roles = {}
+  for (const spec of WORKFLOW_SLOT_SPECS) {
+    const assignment = workflow[spec.slot]
+    if (!assignment || assignment === 'self') continue
+    const agent = agentRoles[assignment]
+    if (!agent) continue
+    roles[spec.roleId] = {
+      ...agent,
+      id: spec.roleId,
+      agentId: assignment,
+      agentLabel: WORKFLOW_AGENT_META[assignment]?.name || agent.label || assignment,
+      slot: spec.slot,
+      label: spec.label,
+      purpose: spec.purpose,
+    }
+  }
+  return roles
+}
+
+/** Availability summary for a workflow against the current resolved agents. */
+export function workflowReadiness(workflow, agentRoles = {}) {
+  const issues = []
+  const check = (slot, agentId) => {
+    if (!agentId || agentId === 'self') return
+    const role = agentRoles[agentId]
+    if (role && role.available) return
+    issues.push({
+      slot,
+      agentId,
+      label: WORKFLOW_SLOT_LABELS[slot] || slot,
+      agent: agentDisplayName(agentId, role),
+      reason: role?.reason || '模型路由或 CLI 未就绪。',
+    })
+  }
+  check('manager', workflow.manager)
+  if (workflow.requirements) {
+    const requirementsId = workflowRequirementsAgentId(workflow)
+    if (requirementsId !== workflow.manager) check('requirements', requirementsId)
+  }
+  for (const spec of WORKFLOW_SLOT_SPECS) check(spec.slot, workflow[spec.slot])
+  return { ready: issues.length === 0, issues }
+}
+
+function agentDisplayName(agentId, role) {
+  return WORKFLOW_AGENT_META[agentId]?.name
+    || (role && (role.agentLabel || role.label))
+    || agentId
+    || '未知角色'
+}
+
+function agentRoutingText(agentId, role) {
+  if (!role) return '未找到模型路由'
+  if (!role.available) return `未就绪：${role.reason || '模型路由或 CLI 未就绪'}`
+  if (role.transport === 'cli') {
+    const command = role.command || role.cli || 'CLI'
+    return `${role.providerName || 'CLI Agent'} · ${command}`
+  }
+  const effort = role.reasoningEffort ? ` · ${role.reasoningEffort}` : ''
+  return `${role.providerName || role.provider || 'DSH'} / ${role.modelName || role.model || 'unknown'}${effort}`
+}
+
+export function buildRequirementsPrompt(workflow, agentRoles = {}) {
+  const requirementsId = workflowRequirementsAgentId(workflow) || workflow.manager
+  const requirementsRole = agentRoles[requirementsId]
+  const managerRole = agentRoles[workflow.manager]
+  const requirementsName = agentDisplayName(requirementsId, requirementsRole)
+  const managerName = agentDisplayName(workflow.manager, managerRole)
+
+  const lines = [
+    `你是工作流“${workflow.name}”的**需求澄清官**（${requirementsName}；${agentRoutingText(requirementsId, requirementsRole)}）。本轮是需求澄清阶段，不是实施阶段。`,
+    '',
+    `你的唯一目标：通过对话把用户想要的东西问清楚；用户确认后，把明确的需求交给项目总指挥（${managerName}）接管。`,
+    '',
+    '需求澄清阶段规则：',
+    '1. 先判断用户已经提供了什么，再聚焦缺失信息：目标、交付物、范围边界、关键约束、验收标准、优先级，以及已有的项目或文件上下文。',
+    '2. 必要时先读取仓库或现有文件来理解现状；一次只问最关键的 1–3 个问题，并尽量给出推荐默认值。不要盘问用户能合理假设的小细节。',
+    '3. 不要写实现代码、不要修改文件、不要安装依赖、不要调用 `team_delegate`。当前阶段对 `team_delegate` 的调用会被系统拒绝；你只负责需求讨论。',
+    '4. 当你认为关键需求已经明确时，先用简洁的“需求确认单”向用户复述：目标、交付物、范围边界、约束、验收标准、仍未决定的事项（如有），并请用户确认。',
+    `5. 只有用户确认后，才调用 \`${REQUIREMENTS_TOOL}\` 工具，把确认单写进 summary 参数提交。不要提前调用。提交后，系统会把控制权交给项目总指挥（${managerName}）进入规划阶段。`,
+    '6. 如果仍有会显著改变方案的关键未知项，继续澄清，不要擅自替用户做决定。用用户的语言沟通。',
+  ]
+  if (workflow.customPrompt) {
+    lines.push('', '该工作流附带了用户自定义指令：', workflow.customPrompt)
+  }
+  return lines.join('\n')
+}
+
+export function buildManagerPrompt(workflow, agentRoles = {}, options = {}) {
+  const delegateRoles = workflowDelegateRoles(workflow, agentRoles)
+  const roleIds = Object.keys(delegateRoles)
+  const managerRole = agentRoles[workflow.manager]
+  const managerName = agentDisplayName(workflow.manager, managerRole)
+  const requirementsId = workflowRequirementsAgentId(workflow)
+  const requirementsName = requirementsId
+    ? agentDisplayName(requirementsId, agentRoles[requirementsId])
+    : null
+  const requirementsOutcome = options.requirementsOutcome
+    || (workflow.requirements ? 'completed' : 'none')
+
+  const lines = [
+    `你是工作流“${workflow.name}”的**项目总指挥**（${managerName}；${agentRoutingText(workflow.manager, managerRole)}）。你对项目规划、任务收发、验收和最终交付负责。`,
+    '',
+  ]
+  if (workflow.description) lines.push(`工作流说明：${workflow.description}`, '')
+
+  if (requirementsOutcome === 'completed' && requirementsName) {
+    lines.push(`需求澄清阶段已由 ${requirementsName} 完成。需求确认单已在对话记录中${options.requirementsSummary ? '（摘要见下）' : ''}；不要重复询问已经确认的内容，直接进入项目规划与管理。`)
+    if (options.requirementsSummary) {
+      lines.push('', '需求确认单摘要：', options.requirementsSummary)
+    }
+    lines.push('')
+  } else if (requirementsOutcome === 'unavailable' && requirementsName) {
+    lines.push(`本工作流安排 ${requirementsName} 负责需求澄清，但该角色当前未就绪。请先用尽量少的问题确认关键需求，再进入规划，并在回复中说明该角色缺失。`, '')
+  } else {
+    lines.push('本工作流没有独立的需求澄清阶段。开始规划前，快速核对用户的目标、范围、约束和验收标准；信息不足时先问最少量的问题，信息足够时直接进入规划。', '')
+  }
+
+  if (roleIds.length) {
+    lines.push('你可以通过 `team_delegate` 委派的 worker 角色：')
+    for (const roleId of roleIds) {
+      const role = delegateRoles[roleId]
+      lines.push(`- role="${roleId}"（${role.label} · ${agentDisplayName(role.agentId, role)}；${agentRoutingText(role.agentId, role)}）：${role.purpose}`)
+    }
+  } else {
+    lines.push('当前工作流没有配置可委派的 worker 角色；你将亲自使用 DSH 工具完成全部工作。')
+  }
+  lines.push('')
+
+  const dutyLines = []
+  if (workflow.backend === 'self') dutyLines.push('后端实现由你亲自负责，不需要委派。')
+  else if (!workflow.backend) dutyLines.push('当前工作流没有安排独立的后端实现。')
+  if (workflow.frontend === 'self') dutyLines.push('前端实现由你亲自负责，不需要委派。')
+  else if (!workflow.frontend) dutyLines.push('当前工作流没有安排独立的前端实现。')
+  if (workflow.reviewer === 'self') dutyLines.push('独立审查由你亲自完成；交付前要逐项核对需求、测试、边界情况和已知风险。')
+  else if (!workflow.reviewer) dutyLines.push('当前工作流没有启用独立审查角色；交付前请自行核对测试、边界和风险。')
+  if (workflow.video === 'self') dutyLines.push('视频生成由你亲自负责。')
+  if (dutyLines.length) {
+    lines.push('分工边界：')
+    for (const line of dutyLines) lines.push(`- ${line}`)
+    lines.push('')
+  }
+
+  lines.push('工作规则：')
+  let n = 0
+  const rule = (text) => {
+    n += 1
+    lines.push(`${n}. ${text}`)
+  }
+  rule('你是唯一可以调用 `team_delegate` 的顶层会话；worker 看不到当前对话，只会收到 task 文本。你同时拥有当前 DSH 会话的全部工具，负责核实事实、审查产物和最终验收。')
+  rule('委派前写完整、自包含的任务书：目标、已确认的背景与事实、涉及路径、接口或数据结构契约、写入边界、验收标准、测试方式和交付格式。不要臆造文件、命令或测试结果；不要把 API Key、令牌等秘密写进任务书。')
+
+  const backendAssigned = Boolean(workflow.backend)
+  const frontendAssigned = Boolean(workflow.frontend)
+  if (backendAssigned && frontendAssigned) {
+    const backendWorker = workflow.backend !== 'self'
+    const frontendWorker = workflow.frontend !== 'self'
+    if (workflow.parallel) {
+      if (backendWorker && frontendWorker) {
+        rule(`并行开工（必须执行）：完成规划和任务书后，在同一轮里同时调用 \`team_delegate\` 派发 role="executor"（后端）和 role="designer"（前端），让前后端一起开始，不要等一方完成再启动另一方。确有硬性依赖时，先说明原因并采用最小必要的串行。`)
+      } else if (backendWorker && !frontendWorker) {
+        rule('并行开工：后端与前端要同时启动。派发 role="executor"（后端）后，你立即开始亲自负责的前端实现，两边一起推进。')
+      } else if (!backendWorker && frontendWorker) {
+        rule('并行开工：后端与前端要同时启动。你亲自开始后端实现的同时，在同一轮派发 role="designer"（前端），让 MiniMax 一起开工。')
+      } else {
+        rule('并行开工：后端与前端都由你亲自负责，请同时推进两边，不要无故串行拖延。')
+      }
+    } else {
+      rule('本工作流关闭了前后端并行启动。请按你规划中的依赖顺序逐个派发或实施，不要同时启动前后端。')
+    }
+  }
+
+  rule('你负责收发任务与验收：派发后继续做可以并行的事，或者结束本轮等待系统的完成通知，不要轮询。每名 worker 的结果都会回到你这里；你要核对产物、测试和验收标准，有缺口就写新的任务书返工。CLI worker 是一次性进程，不支持 `send_message`，返工要重新 `team_delegate` 并附上上一轮反馈和完整任务书。')
+
+  if (delegateRoles.reviewer) {
+    rule('独立审核是交付前的门槛：至少调用一次 role="reviewer" 的独立审查，审核实现、接口、测试证据和已知风险。审核结果只会直接反馈给你（总指挥），不会直接到执行者那里；你要阅读审核意见、分类决定修改项，再派给对应的执行者修复。修复完成后再次派发 reviewer 复审，直到关键问题关闭才向用户交付。')
+  } else if (workflow.reviewer === 'self') {
+    rule('独立审查由你亲自完成；在交付前核对实现、接口、测试证据和已知风险，并记录你检查过的范围。')
+  } else {
+    rule('本工作流没有独立审查角色；交付前仍要自行核对实现、接口、测试证据和风险。')
+  }
+
+  rule('生图通过已安装的 dsh-image-gen 插件（千问）完成：需要图片时由你自己（或 DSH 原生 worker）调用 `generate_image` / `generate_images` / `edit_image`，再把生成结果的路径或文件链接写进给 CLI worker 的任务书。外部 CLI Agent 看不到 DSH 的工具，不要让它们调用 generate_image；也不要编造图片结果。')
+  rule('如果某个角色显示“未就绪”，不要假装它完成了工作，也不要悄悄换成别的模型；直接告诉用户缺少哪个 CLI 命令或 DSH 模型路由，并说明可以换工作流或修复配置。')
+  rule('最终答复用用户的语言说明：做了什么、涉及哪些文件或产物、验证情况、未解决的风险。不要把未经核验的中间结论写成事实。')
+
+  if (workflow.customPrompt) {
+    lines.push('', '该工作流附带了用户自定义指令：', workflow.customPrompt)
+  }
+  return lines.join('\n')
+}
+
+export function buildWorkflowPromptPreview(workflow, agentRoles = {}) {
+  const requirementsId = workflowRequirementsAgentId(workflow)
+  return {
+    requirements: requirementsId ? buildRequirementsPrompt(workflow, agentRoles) : null,
+    manager: buildManagerPrompt(workflow, agentRoles, {
+      requirementsOutcome: workflow.requirements ? 'completed' : 'none',
+    }),
+  }
+}
+
+/** Client-facing agent roster with live availability from the DSH catalog. */
+export function buildWorkflowAgentCatalog(agentRoles = {}) {
+  return ['commander', 'executor', 'reviewer', 'designer', 'video'].map((agentId) => {
+    const role = agentRoles[agentId]
+    const meta = WORKFLOW_AGENT_META[agentId]
+    if (!role || !meta) return null
+    return {
+      id: agentId,
+      name: meta.name,
+      short: meta.short,
+      family: meta.family,
+      kind: role.transport === 'cli' ? 'cli' : 'dsh',
+      native: role.transport === 'dsh',
+      description: meta.description,
+      descriptionEn: meta.descriptionEn,
+      baseRole: role.label || null,
+      provider: role.provider || null,
+      providerName: role.providerName || null,
+      model: role.model || null,
+      modelName: role.modelName || role.model || null,
+      command: role.command || null,
+      available: role.available === true,
+      reason: role.available ? null : (role.reason || '模型路由或 CLI 未就绪。'),
+    }
+  }).filter(Boolean)
+}
+
+/** Slot metadata for the workflow builder. */
+export function buildWorkflowSlotCatalog() {
+  const leading = [
+    {
+      id: 'manager',
+      roleId: null,
+      label: '项目总指挥',
+      labelEn: 'Project lead',
+      purpose: '负责项目规划、拆解任务、统筹管理、验收与最终交付。',
+      purposeEn: 'Plans, coordinates, and owns final acceptance and delivery.',
+      nativeOnly: true,
+      worker: false,
+      allowNone: false,
+      allowSelf: false,
+    },
+    {
+      id: 'requirements',
+      roleId: null,
+      label: '需求澄清',
+      labelEn: 'Requirements',
+      purpose: '先与用户讨论明确需求；设为总指挥兼任时，由同一个模型先澄清再继续管理。',
+      purposeEn: 'Clarifies requirements before delivery; can be handled by the lead or skipped entirely.',
+      nativeOnly: true,
+      worker: false,
+      allowNone: true,
+      allowSelf: true,
+    },
+  ]
+  const workers = WORKFLOW_SLOT_SPECS.map((spec) => ({
+    id: spec.slot,
+    roleId: spec.roleId,
+    label: spec.label,
+    labelEn: spec.labelEn,
+    purpose: spec.purpose,
+    purposeEn: spec.purposeEn,
+    nativeOnly: false,
+    worker: true,
+    allowNone: true,
+    allowSelf: true,
+  }))
+  return [...leading, ...workers]
+}
+
+/** Default durable location for the chosen workflow and per-session phases. */
+export function defaultWorkflowStorePath(env = process.env) {
+  const home = nonEmptyString(env.DSH_HOME) || join(homedir(), '.dsh')
+  const profile = (nonEmptyString(env.DSH_PROFILE) || 'default')
+    .replace(/[^A-Za-z0-9._-]/g, '-')
+    .slice(0, 40)
+  return join(home, 'plugin-data', 'chllm-sota', `workflows-${profile}.json`)
+}
+
+/**
+ * Tiny atomic JSON store for plugin-owned workflow data. It stores only
+ * workflow choices/phases, never conversation content or credentials.
+ */
+export function createFileWorkflowStore(filePath) {
+  if (!nonEmptyString(filePath)) throw new Error('工作流状态存储路径不能为空。')
+  return {
+    path: filePath,
+    async load() {
+      let text
+      try {
+        text = await readFile(filePath, 'utf8')
+      } catch (error) {
+        if (error && error.code === 'ENOENT') return null
+        throw error
+      }
+      try {
+        return JSON.parse(text)
+      } catch (error) {
+        throw new Error(`工作流状态文件不是有效 JSON：${readableError(error)}`)
+      }
+    },
+    async save(value) {
+      const payload = JSON.stringify(value, null, 2)
+      await mkdir(dirname(filePath), { recursive: true })
+      const temp = `${filePath}.${process.pid}.${Date.now()}.${randomUUID().slice(0, 6)}.tmp`
+      await writeFile(temp, payload, 'utf8')
+      try {
+        await rename(temp, filePath)
+      } catch (error) {
+        try {
+          await writeFile(filePath, payload, 'utf8')
+          await unlink(temp)
+        } catch {
+          throw error
+        }
+      }
+    },
+  }
+}
+
 /** Only an ordinary top-level Session is a human-facing commander session. */
 export function isOrdinaryRootAgent(agent) {
   const header = agent && agent.session && agent.session.header
@@ -381,35 +1056,13 @@ function readableError(error) {
 }
 
 /**
- * Build the commander's prompt from the current role state. It deliberately
- * names roles rather than exposing a global default configuration.
+ * Compatibility helper for callers of the 0.3 API. The live host now builds
+ * prompts from a workflow snapshot; this returns the manager prompt for the
+ * default workflow after its requirements phase.
  */
-export function buildCommanderPrompt(definitions, roles) {
-  const lines = []
-  for (const id of DELEGATE_ROLES) {
-    const spec = definitions[id]
-    const role = roles[id]
-    const routing = role && role.available
-      ? `${role.providerName || role.provider} / ${role.modelName || role.model}`
-      : `未就绪（${spec.transport === 'cli' ? `需要命令行 ${spec.cli === 'kimi' ? 'kimi' : 'mcode'}` : `目标 ${spec.model}`}）`
-    lines.push(`- role="${id}"（${spec.label}，${routing}）：${spec.purpose}`)
-  }
-  return [
-    '你目前是这个 DSH 多模型协作会话的**总指挥**，对用户的目标和最终结果负责。插件已启用分工模式；即便你亲自使用工具，也不要忘记先拆解、分派、验收。',
-    '',
-    '可用角色（通过 `team_delegate` 的 role 参数选择）：',
-    ...lines,
-    '',
-    '工作规则：',
-    '1. 你拥有当前 DSH 会话提供的全部工具（文件系统、PowerShell、搜索、网页、目标/待办等）。需要事实时先读仓库或调用工具核实，不要臆造文件、测试结果或命令输出。跨模型分工时用 `team_delegate`：executor 会启动独立 DSH 子会话，reviewer/designer/video 会启动独立命令行 Agent 子进程并在完成后把结果送回来。',
-    '2. 只有你能调用 `team_delegate`。调用前写一份完整、自包含的任务书（task 参数）：目标、已确认背景与事实、涉及路径、接口/数据结构契约、写入边界、验收标准、测试方式和交付格式。子代理看不到本对话，也不会自动读取你脑中的全局计划；不要把任务拆解成一句口号。不要把 API Key、令牌等秘密写进任务书。',
-    '3. 小问题可直接回答；非平凡任务按需分派。独立的子任务可在同一轮并行调用 `team_delegate`。派发后继续做可以并行做的事，或者结束本轮等待系统通知；系统会在子代理完成后唤醒你，不要轮询。reviewer 和 designer/video 是外部 CLI Agent，运行在自己的会话中并使用各自的文件/终端等工具，不支持 `send_message`；返工请重新 `team_delegate` 并附上上一轮反馈和完整任务书。',
-    '4. 默认流水线：你规划并写任务书；role="executor" 的 DeepSeek V4.1 Flash 负责后端/代码实现与测试；role="designer" 的 MiniMax Code CLI 负责前端设计和界面实现；role="video" 的 MiniMax Code CLI 负责视频生成与产出，它们会使用自己 Agent 的工具。给前端/视频的任务书必须写清页面或视频目标、素材、验收标准。',
-    '5. 生图通过已安装的 dsh-image-gen 插件（千问）完成：需要图片时由你自己（或 DSH 原生 worker）调用 `generate_image` / `generate_images` / `edit_image`，把生成结果的路径或文件链接写进给 CLI worker 的任务书。外部 CLI Agent 看不到 DSH 的工具，不要让它们调用 `generate_image`；也不要编造图片结果。图片产物作为文件链接交给用户。',
-    '6. 交付前至少调用一次 role="reviewer" 的 Kimi K3.2 Flash（Kimi Code CLI）做独立审核。给审核员的任务书必须包含原始需求摘要、改动清单或文件链接、测试证据和已知风险。若审核不通过，按意见让对应执行者修复（CLI 审核员如需复审就重新派发），直到关键问题关闭后才向用户汇总。',
-    '7. 如果某个角色显示“未就绪”，不要假装它完成了工作，也不要悄悄换成别的模型；直接告诉用户缺少哪个 CLI 命令或 DSH 模型路由。',
-    '8. 最终答复用用户的语言说明：做了什么、涉及哪些文件或产物、验证情况、未解决的风险。不要把未经核验的中间结论写成事实。',
-  ].join('\n')
+export function buildCommanderPrompt(_definitions, roles) {
+  const standard = BUILTIN_WORKFLOWS.find((workflow) => workflow.id === DEFAULT_WORKFLOW_ID)
+  return buildManagerPrompt(standard, roles, { requirementsOutcome: 'completed' })
 }
 
 function inspectIntegrations(tools) {
@@ -767,16 +1420,46 @@ export function createCliSubagentProvider({
   }
 }
 
-function makeDelegateTool(ctx, definitions, state) {
-  const roles = DELEGATE_ROLES.map((id) => `${id}（${definitions[id].label}）`).join('、')
+function routeSelection(role) {
+  return {
+    provider: role.provider,
+    model: role.model,
+    ...(role.reasoningEffort ? { reasoningEffort: role.reasoningEffort } : {}),
+  }
+}
+
+async function refreshStateRoles(state) {
+  if (state.disposed) throw new Error('多模型协作插件已关闭。')
+  try {
+    await state.refresh()
+  } catch (error) {
+    throw new Error(`刷新模型/CLI 可用性失败：${readableError(error)}`)
+  }
+}
+
+function once(fn) {
+  let called = false
+  return () => {
+    if (called) return
+    called = true
+    try { fn() } catch {}
+  }
+}
+
+function makeDelegateTool(ctx, entry, state) {
+  const initialRoles = workflowDelegateRoles(entry.workflow, state.roles)
+  const roleIds = Object.keys(initialRoles)
+  const roleSummary = roleIds
+    .map((id) => `${id}（${initialRoles[id].label} · ${initialRoles[id].agentLabel}）`)
+    .join('、')
   const parameters = {
     type: 'object',
     additionalProperties: false,
     properties: {
       role: {
         type: 'string',
-        enum: DELEGATE_ROLES,
-        description: `要使用的 worker 角色：${roles}。`,
+        enum: roleIds,
+        description: `要使用的 worker 角色：${roleSummary || '当前工作流未启用 worker'}。`,
       },
       description: {
         type: 'string',
@@ -807,7 +1490,7 @@ function makeDelegateTool(ctx, definitions, state) {
   }
   return {
     name: DELEGATE_TOOL,
-    description: `把一项完整任务按角色交给独立的专家 worker。executor 使用 DSH 原生子会话；reviewer 使用 Kimi Code CLI（k3.2-flash），designer/video 使用 MiniMax Code CLI，让它们用自己的 Agent 工具在共享工作区工作。role 可为 ${DELEGATE_ROLES.join(' / ')}。此工具只能由总指挥（顶层会话）调用；worker 看不到当前对话，只会收到 task 文本。完成后系统会送来结果，不需要轮询。`,
+    description: `把一项完整任务按当前工作流的角色交给独立的专家 worker。可用角色：${roleSummary || '无'}。DSH 原生角色使用子会话，CLI 角色使用各自的 Agent 工具在共享工作区工作。此工具只能由项目总指挥在规划/实施阶段调用；需求澄清阶段调用会被拒绝。worker 看不到当前对话，只会收到 task 文本；完成后系统会送来结果，不需要轮询。`,
     parameters,
     output: {
       schema: outputSchema,
@@ -821,16 +1504,21 @@ function makeDelegateTool(ctx, definitions, state) {
     isConcurrencySafe: () => true,
     async execute(args, exec) {
       const parent = exec && exec.agent
-      if (!parent) throw new Error('team_delegate 需要由总指挥会话调用。')
+      if (!parent) throw new Error('team_delegate 需要由项目总指挥会话调用。')
       if (!isOrdinaryRootAgent(parent)) {
         throw new Error('team_delegate 只能由顶层总指挥会话调用；子代理请直接完成当前任务并回报。')
       }
-      if (!definitions[args.role]) throw new Error(`未知角色：${args.role}`)
+      if (entry.phase !== 'manager') {
+        throw new Error('当前仍处于需求澄清阶段。请先与用户确认需求，调用 confirm_requirements 完成交接，再使用 team_delegate。')
+      }
+      if (!args || typeof args.role !== 'string' || !roleIds.includes(args.role)) {
+        throw new Error(`当前工作流没有启用的 worker 角色：${args && args.role ? args.role : '未知'}。`)
+      }
 
-      let role = state.roles[args.role]
+      let role = workflowDelegateRoles(entry.workflow, state.roles)[args.role]
       if (!role || !role.available) {
-        await refreshRoles()
-        role = state.roles[args.role]
+        await refreshStateRoles(state)
+        role = workflowDelegateRoles(entry.workflow, state.roles)[args.role]
       }
       if (!role || !role.available) {
         throw new Error(`角色 ${args.role} 尚未就绪：${role ? role.reason : '模型路由或 CLI 未解析'}。`)
@@ -875,14 +1563,93 @@ function makeDelegateTool(ctx, definitions, state) {
       }
     },
   }
+}
 
-  async function refreshRoles() {
-    if (state.disposed) throw new Error('多模型协作插件已关闭。')
-    try {
-      await state.refresh()
-    } catch (error) {
-      throw new Error(`刷新模型/CLI 可用性失败：${readableError(error)}`)
-    }
+function makeRequirementsTool(ctx, entry, state) {
+  return {
+    name: REQUIREMENTS_TOOL,
+    description: '需求澄清已经完成、且用户明确确认后调用：提交需求确认单并将会话移交给项目总指挥。只有当前处于需求澄清阶段时才能调用；提交后你不再负责规划和实施。',
+    parameters: {
+      type: 'object',
+      additionalProperties: false,
+      properties: {
+        summary: {
+          type: 'string',
+          description: '需求确认单（Markdown）：目标、交付物、范围边界、关键约束、验收标准、未决事项（如有）。将直接交给项目总指挥。',
+        },
+      },
+      required: ['summary'],
+    },
+    output: {
+      schema: {
+        type: 'object',
+        additionalProperties: false,
+        properties: {
+          kind: { type: 'string' },
+          manager: { type: 'string' },
+          summary: { type: 'string' },
+        },
+        required: ['kind', 'manager', 'summary'],
+      },
+      render(_args, value) {
+        return [{
+          type: 'text',
+          text: `需求已确认并归档。以下是交给项目总指挥 ${value.manager} 的需求确认单：\n\n${value.summary}\n\n请项目总指挥基于此直接进入项目规划与管理。`,
+        }]
+      },
+    },
+    isConcurrencySafe: () => false,
+    async execute(args, exec) {
+      const agent = exec && exec.agent
+      if (!agent) throw new Error('confirm_requirements 需要由需求澄清会话调用。')
+      if (!isOrdinaryRootAgent(agent)) throw new Error('confirm_requirements 只能由顶层需求澄清会话调用。')
+      if (entry.phase !== 'requirements') throw new Error('当前不在需求澄清阶段，不能再次提交需求确认单。')
+
+      const summary = args && nonEmptyString(args.summary)
+      if (!summary) throw new Error('需求确认单 summary 不能为空。')
+      if (summary.length > 20000) throw new Error('需求确认单 summary 过长（最多 20000 字符）。')
+
+      let managerRole = state.roles[entry.workflow.manager]
+      if (!managerRole || !managerRole.available) {
+        await refreshStateRoles(state)
+        managerRole = state.roles[entry.workflow.manager]
+      }
+      if (!managerRole || !managerRole.available) {
+        throw new Error(`项目总指挥 ${entry.workflow.manager} 尚未就绪：${managerRole ? managerRole.reason : '模型路由未解析'}。`)
+      }
+      const target = routeSelection(managerRole)
+      const previous = {
+        phase: entry.phase,
+        outcome: entry.requirementsOutcome,
+        summary: entry.requirementsSummary,
+        route: entry.route,
+      }
+      entry.phase = 'manager'
+      entry.requirementsOutcome = 'completed'
+      entry.requirementsSummary = summary
+      entry.route = target
+      try {
+        agent.model.select(target)
+      } catch (error) {
+        entry.phase = previous.phase
+        entry.requirementsOutcome = previous.outcome
+        entry.requirementsSummary = previous.summary
+        entry.route = previous.route
+        throw new Error(`切换到项目总指挥失败：${readableError(error)}`)
+      }
+
+      if (entry.confirmToolDisposer) entry.confirmToolDisposer()
+      try {
+        if (typeof state.persistSession === 'function') await state.persistSession(entry)
+      } catch (error) {
+        if (state.log) state.log('warn', 'could not persist requirements handoff:', readableError(error))
+      }
+      return {
+        kind: 'requirements-confirmed',
+        manager: agentDisplayName(entry.workflow.manager, managerRole),
+        summary,
+      }
+    },
   }
 }
 
@@ -1098,6 +1865,88 @@ export async function detectLocalEnvironment({
   }
 }
 
+function normalizeWorkflowSessions(rawSessions, definitions) {
+  const sessions = {}
+  if (!rawSessions || typeof rawSessions !== 'object' || Array.isArray(rawSessions)) return sessions
+  for (const [sessionId, item] of Object.entries(rawSessions)) {
+    if (typeof sessionId !== 'string' || !sessionId || !item || typeof item !== 'object') continue
+    if (!item.workflow || typeof item.workflow !== 'object') continue
+    try {
+      const workflow = normalizeWorkflowDefinition(item.workflow, {
+        id: item.workflow.id,
+        builtin: Boolean(item.workflow.builtin),
+        definitions,
+        createdAt: item.workflow.createdAt,
+        updatedAt: item.workflow.updatedAt,
+      })
+      const requirementsId = workflowRequirementsAgentId(workflow)
+      let phase = item.phase === 'requirements' ? 'requirements' : 'manager'
+      if (!requirementsId) phase = 'manager'
+      let outcome
+      if (['pending', 'completed', 'none', 'unavailable'].includes(item.requirementsOutcome)) {
+        outcome = item.requirementsOutcome
+      }
+      if (phase === 'requirements') outcome = 'pending'
+      if (!workflow.requirements || !requirementsId) outcome = 'none'
+      if (!outcome) outcome = phase === 'requirements' ? 'pending' : 'completed'
+
+      sessions[sessionId] = {
+        workflow,
+        phase,
+        requirementsOutcome: outcome,
+        hasUserInput: item.hasUserInput === true,
+        ...(typeof item.requirementsSummary === 'string' ? { requirementsSummary: item.requirementsSummary } : {}),
+        ...(typeof item.updatedAt === 'string' ? { updatedAt: item.updatedAt } : {}),
+      }
+    } catch {
+      // Ignore a stale session snapshot; the Session will be picked up again
+      // and attached using the currently active workflow.
+    }
+  }
+  return sessions
+}
+
+function readJsonRequestBody(req, limitBytes = 256 * 1024) {
+  return new Promise((resolve, reject) => {
+    const chunks = []
+    let size = 0
+    let done = false
+    const fail = (error) => {
+      if (done) return
+      done = true
+      reject(error)
+    }
+    req.on('data', (chunk) => {
+      if (done) return
+      const buffer = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk)
+      size += buffer.length
+      if (size > limitBytes) {
+        fail(new Error('请求内容过大。'))
+        return
+      }
+      chunks.push(buffer)
+    })
+    req.on('end', () => {
+      if (done) return
+      done = true
+      if (size === 0) {
+        resolve({})
+        return
+      }
+      try {
+        const value = JSON.parse(Buffer.concat(chunks).toString('utf8'))
+        if (!value || typeof value !== 'object' || Array.isArray(value)) {
+          throw new Error('请求体必须是 JSON 对象。')
+        }
+        resolve(value)
+      } catch (error) {
+        reject(error)
+      }
+    })
+    req.on('error', fail)
+  })
+}
+
 /**
  * DSH host entry. Called once when the bundle is enabled in the Plugins page
  * and disposed when it is disabled; all runtime effects are owned by ctx.
@@ -1110,6 +1959,9 @@ export async function apply(ctx, rawConfig = {}, options = {}) {
   const detectCli = typeof options.detectCliAgents === 'function'
     ? options.detectCliAgents
     : detectCliAgents
+  const workflowStore = options.workflowStore === false
+    ? null
+    : (options.workflowStore || createFileWorkflowStore(defaultWorkflowStorePath()))
   const state = {
     definitions,
     catalog: [],
@@ -1117,7 +1969,49 @@ export async function apply(ctx, rawConfig = {}, options = {}) {
     roles: {},
     disposed: false,
     refresh: undefined,
+    workflows: new Map(BUILTIN_WORKFLOWS.map((workflow) => [workflow.id, workflow])),
+    customWorkflows: [],
+    activeWorkflowId: DEFAULT_WORKFLOW_ID,
+    activeWorkflow: BUILTIN_WORKFLOWS.find((workflow) => workflow.id === DEFAULT_WORKFLOW_ID),
+    sessionStates: {},
+    workflowStore,
+    log: undefined,
+    persistSession: undefined,
   }
+
+  function log(level, ...args) {
+    try {
+      const logger = ctx.logger
+      if (logger && typeof logger[level] === 'function') logger[level]('chllm-sota:', ...args)
+      else console.warn('chllm-sota:', ...args)
+    } catch {}
+  }
+  state.log = log
+
+  // Workflow choice and per-Session phases are plugin-owned state. They live
+  // outside the Session log because they are not conversation content.
+  if (workflowStore) {
+    try {
+      const stored = await workflowStore.load()
+      if (stored && typeof stored === 'object' && !Array.isArray(stored)) {
+        const registry = createWorkflowRegistry(stored.customWorkflows, { definitions })
+        state.customWorkflows = registry.customWorkflows
+        state.workflows = registry.workflows
+        const storedActive = nonEmptyString(stored.activeWorkflowId)
+        if (storedActive && state.workflows.has(storedActive)) state.activeWorkflowId = storedActive
+        state.sessionStates = normalizeWorkflowSessions(stored.sessions, definitions)
+        if (stored.version !== undefined && stored.version !== WORKFLOW_STORE_VERSION) {
+          log('warn', `workflow state version ${String(stored.version)} read as version ${WORKFLOW_STORE_VERSION}.`)
+        }
+      }
+    } catch (error) {
+      log('warn', 'workflow state load failed; continuing with defaults:', readableError(error))
+    }
+  }
+  state.activeWorkflow = state.workflows.get(state.activeWorkflowId)
+    || state.workflows.get(DEFAULT_WORKFLOW_ID)
+  state.activeWorkflowId = state.activeWorkflow.id
+
   let refreshSeq = 0
   state.refresh = async function refresh() {
     const seq = ++refreshSeq
@@ -1136,14 +2030,273 @@ export async function apply(ctx, rawConfig = {}, options = {}) {
     console.warn('chllm-sota: initial model catalog read failed:', readableError(error))
   }
 
+  let persistChain = Promise.resolve()
+  function storedWorkflowState() {
+    return JSON.parse(JSON.stringify({
+      version: WORKFLOW_STORE_VERSION,
+      activeWorkflowId: state.activeWorkflowId,
+      customWorkflows: state.customWorkflows,
+      sessions: state.sessionStates,
+    }))
+  }
+  function queuePersist() {
+    if (!workflowStore) return Promise.resolve()
+    const snapshot = storedWorkflowState()
+    const next = persistChain.then(() => workflowStore.save(snapshot))
+    persistChain = next.catch(() => {})
+    return next
+  }
+  state.persistSession = async function persistSession(entry) {
+    state.sessionStates[entry.sessionId] = {
+      workflow: entry.workflow,
+      phase: entry.phase,
+      requirementsOutcome: entry.requirementsOutcome,
+      hasUserInput: entry.hasUserInput === true,
+      ...(entry.requirementsSummary !== undefined ? { requirementsSummary: entry.requirementsSummary } : {}),
+      updatedAt: new Date().toISOString(),
+    }
+    await queuePersist()
+  }
+
+  function workflowList() {
+    return [...BUILTIN_WORKFLOWS, ...state.customWorkflows]
+  }
+  function rebuildWorkflowIndex(customs = state.customWorkflows) {
+    state.workflows = new Map([...BUILTIN_WORKFLOWS, ...customs].map((workflow) => [workflow.id, workflow]))
+  }
+  function syncActiveWorkflow() {
+    state.activeWorkflow = state.workflows.get(state.activeWorkflowId)
+      || state.workflows.get(DEFAULT_WORKFLOW_ID)
+    state.activeWorkflowId = state.activeWorkflow.id
+  }
+  function freshCustomId() {
+    let id
+    do {
+      id = `custom-${randomUUID().slice(0, 8)}`
+    } while (state.workflows.has(id))
+    return id
+  }
+
+  function workflowCatalogPayload() {
+    return {
+      ok: true,
+      plugin: PLUGIN_NAME,
+      version: PLUGIN_VERSION,
+      updatedAt: new Date().toISOString(),
+      defaultWorkflowId: DEFAULT_WORKFLOW_ID,
+      activeWorkflowId: state.activeWorkflowId,
+      workflows: workflowList().map((workflow) => ({
+        ...workflow,
+        readiness: workflowReadiness(workflow, state.roles),
+      })),
+      agents: buildWorkflowAgentCatalog(state.roles),
+      slots: buildWorkflowSlotCatalog(),
+      cli: state.cli,
+      integrations: inspectIntegrations(ctx.tools),
+    }
+  }
+
+  function workflowFailure(statusCode, error, message) {
+    return { statusCode, payload: { ok: false, plugin: PLUGIN_NAME, error, message } }
+  }
+
+  async function handleWorkflowAction(body) {
+    const action = nonEmptyString(body && body.action)
+    if (!['apply', 'save', 'delete', 'reset', 'preview'].includes(action)) {
+      return workflowFailure(400, 'unknown-action', '未知的工作流操作。')
+    }
+    if (action !== 'preview') {
+      try { await state.refresh() } catch (error) { log('warn', 'workflow catalog refresh failed:', readableError(error)) }
+    }
+
+    if (action === 'preview') {
+      const raw = body.workflow
+      if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
+        return workflowFailure(400, 'invalid-workflow', '缺少 workflow 对象。')
+      }
+      const previewId = nonEmptyString(raw.id) || 'preview-draft'
+      try {
+        const workflow = normalizeWorkflowDefinition(raw, {
+          id: previewId,
+          builtin: BUILTIN_WORKFLOWS.some((item) => item.id === previewId),
+          definitions,
+        })
+        return {
+          statusCode: 200,
+          payload: {
+            ok: true,
+            plugin: PLUGIN_NAME,
+            version: PLUGIN_VERSION,
+            workflow,
+            readiness: workflowReadiness(workflow, state.roles),
+            prompts: buildWorkflowPromptPreview(workflow, state.roles),
+          },
+        }
+      } catch (error) {
+        return workflowFailure(400, 'invalid-workflow', readableError(error))
+      }
+    }
+
+    if (action === 'apply') {
+      const workflowId = nonEmptyString(body.workflowId)
+      const workflow = workflowId ? state.workflows.get(workflowId) : undefined
+      if (!workflow) {
+        return workflowFailure(404, 'workflow-not-found', `找不到工作流：${workflowId || '未指定'}。`)
+      }
+      const previous = {
+        activeWorkflowId: state.activeWorkflowId,
+        activeWorkflow: state.activeWorkflow,
+      }
+      state.activeWorkflowId = workflow.id
+      state.activeWorkflow = workflow
+      try {
+        await queuePersist()
+      } catch (error) {
+        state.activeWorkflowId = previous.activeWorkflowId
+        state.activeWorkflow = previous.activeWorkflow
+        return workflowFailure(500, 'workflow-save-failed', `保存工作流选择失败：${readableError(error)}`)
+      }
+      if (state.activeWorkflow !== previous.activeWorkflow) rebindUnstartedSessions()
+      return { statusCode: 200, payload: { ...workflowCatalogPayload(), action: 'apply' } }
+    }
+
+    if (action === 'save') {
+      const raw = body.workflow
+      if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
+        return workflowFailure(400, 'invalid-workflow', '缺少 workflow 对象。')
+      }
+      const requestedId = nonEmptyString(raw.id)
+      if (requestedId && BUILTIN_WORKFLOWS.some((workflow) => workflow.id === requestedId)) {
+        return workflowFailure(400, 'builtin-read-only', '内置工作流不可覆盖；请复制为自定义工作流后再编辑。')
+      }
+      const existing = requestedId
+        ? state.customWorkflows.find((workflow) => workflow.id === requestedId)
+        : undefined
+      let targetId
+      if (existing) {
+        targetId = existing.id
+      } else if (requestedId) {
+        if (!requestedId.startsWith('custom-')) {
+          return workflowFailure(400, 'invalid-workflow-id', '自定义工作流 id 必须以 custom- 开头。')
+        }
+        targetId = requestedId
+      } else {
+        targetId = freshCustomId()
+      }
+      if (!existing && state.customWorkflows.length >= 50) {
+        return workflowFailure(400, 'workflow-limit', '最多只能保存 50 个自定义工作流。')
+      }
+      const now = new Date().toISOString()
+      let normalized
+      try {
+        normalized = normalizeWorkflowDefinition(raw, {
+          id: targetId,
+          builtin: false,
+          definitions,
+          createdAt: existing ? existing.createdAt : now,
+          updatedAt: now,
+        })
+      } catch (error) {
+        return workflowFailure(400, 'invalid-workflow', readableError(error))
+      }
+      const nextCustoms = existing
+        ? state.customWorkflows.map((workflow) => (workflow.id === targetId ? normalized : workflow))
+        : [...state.customWorkflows, normalized]
+      const previous = {
+        customWorkflows: state.customWorkflows,
+        workflows: state.workflows,
+        activeWorkflowId: state.activeWorkflowId,
+        activeWorkflow: state.activeWorkflow,
+      }
+      state.customWorkflows = nextCustoms
+      rebuildWorkflowIndex(nextCustoms)
+      if (body.activate === true || state.activeWorkflowId === targetId) state.activeWorkflowId = targetId
+      syncActiveWorkflow()
+      try {
+        await queuePersist()
+      } catch (error) {
+        state.customWorkflows = previous.customWorkflows
+        state.workflows = previous.workflows
+        state.activeWorkflowId = previous.activeWorkflowId
+        state.activeWorkflow = previous.activeWorkflow
+        return workflowFailure(500, 'workflow-save-failed', `保存工作流失败：${readableError(error)}`)
+      }
+      if (state.activeWorkflow !== previous.activeWorkflow) rebindUnstartedSessions()
+      return {
+        statusCode: 200,
+        payload: { ...workflowCatalogPayload(), action: 'save', savedWorkflowId: targetId },
+      }
+    }
+
+    if (action === 'delete') {
+      const workflowId = nonEmptyString(body.workflowId)
+      if (workflowId && BUILTIN_WORKFLOWS.some((workflow) => workflow.id === workflowId)) {
+        return workflowFailure(400, 'builtin-read-only', '内置工作流不可删除。')
+      }
+      const existing = workflowId
+        ? state.customWorkflows.find((workflow) => workflow.id === workflowId)
+        : undefined
+      if (!existing) {
+        return workflowFailure(404, 'workflow-not-found', `找不到自定义工作流：${workflowId || '未指定'}。`)
+      }
+      const previous = {
+        customWorkflows: state.customWorkflows,
+        workflows: state.workflows,
+        activeWorkflowId: state.activeWorkflowId,
+        activeWorkflow: state.activeWorkflow,
+      }
+      const nextCustoms = state.customWorkflows.filter((workflow) => workflow.id !== existing.id)
+      state.customWorkflows = nextCustoms
+      rebuildWorkflowIndex(nextCustoms)
+      if (state.activeWorkflowId === existing.id) state.activeWorkflowId = DEFAULT_WORKFLOW_ID
+      syncActiveWorkflow()
+      try {
+        await queuePersist()
+      } catch (error) {
+        state.customWorkflows = previous.customWorkflows
+        state.workflows = previous.workflows
+        state.activeWorkflowId = previous.activeWorkflowId
+        state.activeWorkflow = previous.activeWorkflow
+        return workflowFailure(500, 'workflow-save-failed', `删除工作流失败：${readableError(error)}`)
+      }
+      if (state.activeWorkflow !== previous.activeWorkflow) rebindUnstartedSessions()
+      return {
+        statusCode: 200,
+        payload: { ...workflowCatalogPayload(), action: 'delete', deletedWorkflowId: existing.id },
+      }
+    }
+
+    if (action === 'reset') {
+      const previous = {
+        customWorkflows: state.customWorkflows,
+        workflows: state.workflows,
+        activeWorkflowId: state.activeWorkflowId,
+        activeWorkflow: state.activeWorkflow,
+      }
+      state.customWorkflows = []
+      rebuildWorkflowIndex([])
+      state.activeWorkflowId = DEFAULT_WORKFLOW_ID
+      syncActiveWorkflow()
+      try {
+        await queuePersist()
+      } catch (error) {
+        state.customWorkflows = previous.customWorkflows
+        state.workflows = previous.workflows
+        state.activeWorkflowId = previous.activeWorkflowId
+        state.activeWorkflow = previous.activeWorkflow
+        return workflowFailure(500, 'workflow-save-failed', `重置工作流失败：${readableError(error)}`)
+      }
+      if (state.activeWorkflow !== previous.activeWorkflow) rebindUnstartedSessions()
+      return { statusCode: 200, payload: { ...workflowCatalogPayload(), action: 'reset' } }
+    }
+
+    return workflowFailure(400, 'unknown-action', '未知的工作流操作。')
+  }
+
   const managed = new Map()
 
-  function log(level, ...args) {
-    try {
-      const logger = ctx.logger
-      if (logger && typeof logger[level] === 'function') logger[level]('chllm-sota:', ...args)
-      else console.warn('chllm-sota:', ...args)
-    } catch {}
+  function sessionIdOf(agent) {
+    return (agent.session && agent.session.header && agent.session.header.id) || agent.id
   }
 
   function disposeManagedAgent(agent, restoreModel) {
@@ -1163,52 +2316,142 @@ export async function apply(ctx, rawConfig = {}, options = {}) {
   }
 
   /**
-   * Attach the commander prompt and role tool to an ordinary root Session and
-   * select the configured Kimi route for its next step. Only runs while this
-   * bundle is active. Idempotent per Agent.
+   * Attach the active workflow to an ordinary root Session. A workflow with a
+   * requirements phase initially routes the Session to that agent and exposes
+   * only the handoff tool; confirming requirements switches the same Session
+   * to the manager route and the manager prompt/tool set.
    */
-  function ensureCommander(agent) {
+  function ensureWorkflowSession(agent) {
     if (state.disposed || !isOrdinaryRootAgent(agent)) return false
-    const route = state.roles.commander
-    if (!route || !route.available) return false
     if (managed.has(agent.id)) return true
-    const target = {
-      provider: route.provider,
-      model: route.model,
-      ...(route.reasoningEffort ? { reasoningEffort: route.reasoningEffort } : {}),
+
+    const sessionId = sessionIdOf(agent)
+    const saved = state.sessionStates[sessionId]
+    const workflow = saved ? saved.workflow : state.activeWorkflow
+    if (!workflow) return false
+    const requirementsId = workflowRequirementsAgentId(workflow)
+    const requirementsRole = requirementsId ? state.roles[requirementsId] : null
+    const managerRole = state.roles[workflow.manager]
+    if (!managerRole || !managerRole.available) return false
+
+    let phase
+    let requirementsOutcome
+    let requirementsSummary
+    let hasUserInput = false
+    if (saved) {
+      phase = saved.phase === 'requirements' ? 'requirements' : 'manager'
+      requirementsOutcome = saved.requirementsOutcome
+      requirementsSummary = saved.requirementsSummary
+      hasUserInput = saved.hasUserInput === true
+    } else if (workflow.requirements && requirementsId) {
+      if (requirementsRole && requirementsRole.available) {
+        phase = 'requirements'
+        requirementsOutcome = 'pending'
+      } else {
+        phase = 'manager'
+        requirementsOutcome = 'unavailable'
+      }
+    } else {
+      phase = 'manager'
+      requirementsOutcome = 'none'
     }
+    if (phase === 'requirements' && (!requirementsRole || !requirementsRole.available)) {
+      phase = 'manager'
+      requirementsOutcome = workflow.requirements ? 'unavailable' : 'none'
+    }
+    if (!workflow.requirements || !requirementsId) {
+      phase = 'manager'
+      requirementsOutcome = 'none'
+    }
+    if (phase === 'requirements') requirementsOutcome = 'pending'
+    if (phase === 'manager' && workflow.requirements && !requirementsOutcome) requirementsOutcome = 'completed'
+    if (phase === 'manager' && requirementsOutcome === 'pending') requirementsOutcome = 'completed'
+    if (!requirementsOutcome) requirementsOutcome = 'none'
+
+    const targetRole = phase === 'requirements' ? requirementsRole : managerRole
+    if (!targetRole || !targetRole.available) return false
+    const target = routeSelection(targetRole)
+    const ownedSelections = [routeSelection(managerRole)]
+    if (requirementsRole && requirementsRole.available) ownedSelections.push(routeSelection(requirementsRole))
     const defaultModel = ctx.get ? ctx.get('agentDefaultModel') : ctx.agentDefaultModel
     const current = agent.model.current()
     const fallback = defaultModel && defaultModel.currentSelection ? defaultModel.currentSelection() : undefined
-    // After a DSH restart the in-memory ownership map is gone while the
-    // Session log may still carry the Kimi selection we made. Treat that
-    // target selection as plugin-owned so disabling restores the real default.
-    const baseline = current && !sameRoute(current, target) ? current : (fallback || current)
-    const disposers = []
+    // The manager route and the requirements route are both plugin-owned.
+    // Anything else was chosen by the user and becomes the restoration target.
+    const currentOwned = current && ownedSelections.some((selection) => sameRoute(current, selection))
+    const baseline = current && !currentOwned ? current : (fallback || current)
+
+    const entry = {
+      agentId: agent.id,
+      sessionId,
+      workflow,
+      phase,
+      requirementsOutcome,
+      requirementsSummary: typeof requirementsSummary === 'string' ? requirementsSummary : undefined,
+      hasUserInput,
+      baseline,
+      route: target,
+      disposers: [],
+      confirmToolDisposer: null,
+    }
+
     try {
-      disposers.push(agent.ctx.systemPrompt.section({
+      entry.disposers.push(agent.ctx.systemPrompt.section({
         name: PROMPT_SECTION,
         order: PROMPT_ORDER,
         interpolate: false,
-        text: () => buildCommanderPrompt(definitions, state.roles),
+        text: () => entry.phase === 'requirements'
+          ? buildRequirementsPrompt(entry.workflow, state.roles)
+          : buildManagerPrompt(entry.workflow, state.roles, {
+              requirementsOutcome: entry.requirementsOutcome,
+              requirementsSummary: entry.requirementsSummary,
+            }),
       }))
-      disposers.push(agent.ctx.tools.register(makeDelegateTool(ctx, definitions, state)))
+      if (Object.keys(workflowDelegateRoles(workflow, state.roles)).length > 0) {
+        entry.disposers.push(agent.ctx.tools.register(makeDelegateTool(ctx, entry, state)))
+      }
+      if (phase === 'requirements') {
+        const disposeConfirm = once(agent.ctx.tools.register(makeRequirementsTool(ctx, entry, state)))
+        entry.confirmToolDisposer = disposeConfirm
+        entry.disposers.push(disposeConfirm)
+      }
       agent.model.select(target)
-      managed.set(agent.id, { baseline, route: target, disposers })
+      managed.set(agent.id, entry)
+      void state.persistSession(entry).catch((error) => {
+        log('warn', 'could not persist workflow session state:', readableError(error))
+      })
       return true
     } catch (error) {
-      for (let index = disposers.length - 1; index >= 0; index -= 1) {
-        try { disposers[index]() } catch {}
+      for (let index = entry.disposers.length - 1; index >= 0; index -= 1) {
+        try { entry.disposers[index]() } catch {}
       }
-      log('warn', 'could not attach commander to session:', readableError(error))
+      log('warn', 'could not attach workflow to session:', readableError(error))
       return false
+    }
+  }
+
+  // A blank Session can be created before the user picks a workflow. Rebind
+  // those not-yet-started Sessions when the active workflow changes so a
+  // subsequent "apply and start" reuses the right workflow.
+  function rebindUnstartedSessions() {
+    if (state.disposed) return
+    const list = typeof ctx.agents.list === 'function' ? ctx.agents.list() : []
+    const byId = new Map(list.map((agent) => [agent.id, agent]))
+    for (const [agentId, entry] of [...managed.entries()]) {
+      if (entry.hasUserInput) continue
+      const agent = byId.get(agentId)
+      if (!agent || !isOrdinaryRootAgent(agent)) continue
+      const sessionId = entry.sessionId
+      disposeManagedAgent(agent, true)
+      delete state.sessionStates[sessionId]
+      ensureWorkflowSession(agent)
     }
   }
 
   ctx.on('agent/created', async ({ agent }) => {
     if (!isOrdinaryRootAgent(agent)) return
     try { await state.refresh() } catch (error) { log('warn', 'catalog refresh failed:', readableError(error)) }
-    ensureCommander(agent)
+    ensureWorkflowSession(agent)
   })
 
   // A user prompt in an already-open ordinary Session is also a new turn for
@@ -1216,24 +2459,39 @@ export async function apply(ctx, rawConfig = {}, options = {}) {
   // before the waking step captures its model selection.
   ctx.on('agent/inbox/inserted', ({ agent, message }) => {
     if (!isOrdinaryRootAgent(agent) || !isHumanMessage(message)) return
-    ensureCommander(agent)
+    const existingEntry = managed.get(agent.id)
+    if (existingEntry) {
+      if (!existingEntry.hasUserInput) {
+        existingEntry.hasUserInput = true
+        void state.persistSession(existingEntry).catch((error) => {
+          log('warn', 'could not persist session input state:', readableError(error))
+        })
+      }
+      return
+    }
+    if (ensureWorkflowSession(agent)) {
+      const entry = managed.get(agent.id)
+      if (entry && !entry.hasUserInput) {
+        entry.hasUserInput = true
+        void state.persistSession(entry).catch((error) => {
+          log('warn', 'could not persist session input state:', readableError(error))
+        })
+      }
+    }
   })
 
   ctx.on('agent/disposed', ({ agent }) => {
-    const entry = managed.get(agent.id)
-    if (!entry) return
-    managed.delete(agent.id)
-    for (let index = entry.disposers.length - 1; index >= 0; index -= 1) {
-      try { entry.disposers[index]() } catch {}
-    }
+    if (!managed.has(agent.id)) return
+    disposeManagedAgent(agent, false)
   })
 
   ctx.on('llm/adapters-updated', () => {
     state.refresh().catch((error) => log('warn', 'catalog refresh failed:', readableError(error)))
   })
 
-  for (const roleId of DELEGATE_ROLES) {
-    const spec = definitions[roleId]
+  // One CLI provider per CLI agent. A workflow can place any agent into any
+  // worker slot, so the provider name belongs to the agent, not the slot.
+  for (const [roleId, spec] of Object.entries(definitions)) {
     if (spec.transport !== 'cli') continue
     const provider = createCliSubagentProvider({
       roleId,
@@ -1258,9 +2516,9 @@ export async function apply(ctx, rawConfig = {}, options = {}) {
     managed.clear()
   }, 'chllm-sota: managed sessions')
 
-  // Read-only status for the plugin page's configuration checks. It contains
-  // no credentials and never calls a model.
   ctx.inject(['webServer'], (webCtx) => {
+    // Read-only status for the plugin page's configuration checks. It contains
+    // no credentials and never calls a model.
     webCtx.effect(() => webCtx.webServer.register({
       kind: 'exact',
       path: STATUS_PATH,
@@ -1280,10 +2538,56 @@ export async function apply(ctx, rawConfig = {}, options = {}) {
             roles: state.roles,
             cli: state.cli,
             integrations: inspectIntegrations(ctx.tools),
+            workflow: state.activeWorkflow
+              ? { id: state.activeWorkflow.id, name: state.activeWorkflow.name, builtin: state.activeWorkflow.builtin }
+              : null,
           })
         })()
       },
     }), 'chllm-sota: status route')
+
+    webCtx.effect(() => webCtx.webServer.register({
+      kind: 'exact',
+      path: WORKFLOWS_PATH,
+      handler: (req, res) => {
+        if (req.method === 'GET') {
+          return (async () => {
+            try { await state.refresh() } catch (error) { log('warn', 'workflow catalog refresh failed:', readableError(error)) }
+            writeJson(res, 200, workflowCatalogPayload())
+          })()
+        }
+        if (req.method !== 'POST') {
+          writeJson(res, 405, { ok: false, error: 'method-not-allowed' })
+          return undefined
+        }
+        return (async () => {
+          let body
+          try {
+            body = await readJsonRequestBody(req)
+          } catch (error) {
+            writeJson(res, 400, {
+              ok: false,
+              plugin: PLUGIN_NAME,
+              error: 'invalid-request',
+              message: readableError(error),
+            })
+            return
+          }
+          try {
+            const result = await handleWorkflowAction(body)
+            writeJson(res, result.statusCode, result.payload)
+          } catch (error) {
+            log('warn', 'workflow action failed:', readableError(error))
+            writeJson(res, 500, {
+              ok: false,
+              plugin: PLUGIN_NAME,
+              error: 'workflow-action-failed',
+              message: readableError(error),
+            })
+          }
+        })()
+      },
+    }), 'chllm-sota: workflows route')
 
     webCtx.effect(() => webCtx.webServer.register({
       kind: 'exact',

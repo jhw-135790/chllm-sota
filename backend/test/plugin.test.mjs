@@ -1,25 +1,37 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { EventEmitter } from 'node:events'
-import { PassThrough } from 'node:stream'
+import { mkdtemp, rm } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { PassThrough, Readable } from 'node:stream'
 
 import {
+  BUILTIN_WORKFLOWS,
   DEFAULT_ROLES,
+  DEFAULT_WORKFLOW_ID,
   INITIALIZE_PATH,
   STATUS_PATH,
+  WORKFLOWS_PATH,
   apply,
   buildCliInvocation,
   buildCommanderPrompt,
+  buildManagerPrompt,
+  buildRequirementsPrompt,
   cliProviderName,
+  createFileWorkflowStore,
   detectCliAgents,
   detectLocalEnvironment,
   findExecutable,
   isOrdinaryRootAgent,
+  normalizeWorkflowDefinition,
   normalizeRoleDefinitions,
   parseKimiStreamOutput,
   parseMinimaxJsonOutput,
   resolveRoles,
   runCliAgent,
+  workflowDelegateRoles,
+  workflowReadiness,
 } from '../../frontend/index.js'
 
 const CATALOG = [
@@ -37,10 +49,21 @@ const CLI_MISSING = {
   minimax: { command: 'mcode', available: false, path: null },
 }
 
+function createMemoryWorkflowStore(initial = null) {
+  let data = initial ? JSON.parse(JSON.stringify(initial)) : null
+  return {
+    async load() { return data ? JSON.parse(JSON.stringify(data)) : null },
+    async save(next) { data = JSON.parse(JSON.stringify(next)) },
+    snapshot() { return data ? JSON.parse(JSON.stringify(data)) : null },
+  }
+}
+
 function createFakeAgent(id, baseline) {
   let selection = baseline
   const events = []
   const tools = []
+  const activeTools = new Set()
+  const sections = new Map()
   const agent = {
     id,
     session: { header: { id } },
@@ -52,20 +75,34 @@ function createFakeAgent(id, baseline) {
       systemPrompt: {
         section: (section) => {
           events.push(['section', section])
-          return () => events.push(['section-dispose', section.name])
+          sections.set(section.name, section)
+          return () => {
+            if (sections.get(section.name) === section) sections.delete(section.name)
+            events.push(['section-dispose', section.name])
+          }
         },
       },
       tools: {
         register: (definition) => {
           tools.push(definition)
+          activeTools.add(definition.name)
           events.push(['tool', definition.name])
-          return () => events.push(['tool-dispose', definition.name])
+          return () => {
+            activeTools.delete(definition.name)
+            events.push(['tool-dispose', definition.name])
+          }
         },
       },
     },
     events,
     tools,
     selection: () => selection,
+    activeTools: () => [...activeTools],
+    promptText: () => {
+      const section = sections.get('chllm-sota:commander')
+      if (!section) return null
+      return typeof section.text === 'function' ? section.text() : section.text
+    },
   }
   return agent
 }
@@ -77,14 +114,17 @@ async function createHost(options = {}) {
   const starts = []
   const routes = new Map()
   const providers = new Map()
+  const workflowStore = options.workflowStore || createMemoryWorkflowStore()
+  const activeCatalog = options.catalog || CATALOG
   const ctx = {
     logger: { info() {}, warn() {} },
     llm: {
-      listProviders: () => CATALOG.map(({ id, name }) => ({ id, name })),
-      listModels: async (id) => CATALOG.find((provider) => provider.id === id)?.models ?? [],
+      listProviders: () => activeCatalog.map(({ id, name }) => ({ id, name })),
+      listModels: async (id) => activeCatalog.find((provider) => provider.id === id)?.models ?? [],
     },
     agents: { list: () => agents },
     agentDefaultModel: { currentSelection: () => ({ provider: 'deepseek-account', model: 'deepseek-flash', reasoningEffort: 'high' }) },
+    get: (name) => (name === 'agentDefaultModel' ? ctx.agentDefaultModel : undefined),
     subagents: {
       registerProvider: (provider) => {
         if (providers.has(provider.name)) throw new Error(`duplicate test provider ${provider.name}`)
@@ -123,30 +163,39 @@ async function createHost(options = {}) {
       },
     }),
   }
-  await apply(ctx, {}, { detectCliAgents: () => CLI_READY, ...options })
+  await apply(ctx, {}, { detectCliAgents: () => CLI_READY, ...options, workflowStore })
 
   async function emit(name, payload) {
     for (const fn of handlers.get(name) ?? []) await fn(payload)
   }
-  async function request(path, method = 'GET') {
+  async function request(path, method = 'GET', payload) {
     const route = routes.get(path)
     if (!route) throw new Error(`missing route ${path}`)
-    let body
+    let responseBody
     let statusCode
+    const req = Readable.from(payload === undefined ? [] : [JSON.stringify(payload)])
+    req.method = method
+    req.headers = payload === undefined ? {} : { 'content-type': 'application/json' }
     await route.handler(
-      { method },
+      req,
       {
         writeHead: (code) => { statusCode = code },
-        end: (text) => { body = text },
+        end: (text) => { responseBody = text },
       },
     )
-    return { statusCode, body: JSON.parse(body) }
+    return { statusCode, body: JSON.parse(responseBody) }
   }
   async function status() {
     return request(STATUS_PATH, 'GET')
   }
   async function initialize(method = 'POST') {
     return request(INITIALIZE_PATH, method)
+  }
+  async function workflows() {
+    return request(WORKFLOWS_PATH, 'GET')
+  }
+  async function workflowAction(action) {
+    return request(WORKFLOWS_PATH, 'POST', action)
   }
   function dispose() {
     for (const fn of cleanup.reverse()) fn()
@@ -156,12 +205,29 @@ async function createHost(options = {}) {
     agents,
     starts,
     providers,
+    workflowStore,
     emit,
     status,
     initialize,
+    workflows,
+    workflowAction,
     dispose,
     getRoute: (path = STATUS_PATH) => routes.get(path),
   }
+}
+
+function activeTool(agent, name) {
+  return agent.tools.find((tool) => tool.name === name)
+}
+
+async function confirmRequirements(agent, summary = '目标：交付一个可验证的示例项目。验收：测试通过。') {
+  const tool = activeTool(agent, 'confirm_requirements')
+  if (!tool) throw new Error('confirm_requirements tool is not registered')
+  return tool.execute({ summary }, { agent, signal: new AbortController().signal })
+}
+
+async function settlePersistence() {
+  await new Promise((resolve) => setTimeout(resolve, 5))
 }
 
 function createFakeChild({ stdout = '', stderr = '', code = 0 } = {}) {
@@ -197,8 +263,10 @@ test('roles resolve K3.1 Pro and DeepSeek through DSH and K3.2/MiniMax through C
   const roles = resolveRoles(definitions, CATALOG, CLI_READY)
   assert.equal(roles.commander.provider, 'moonshotai-cn')
   assert.equal(roles.commander.model, 'kimi-k3.1-pro')
+  assert.equal(roles.commander.transport, 'dsh')
   assert.equal(roles.executor.provider, 'deepseek-account')
   assert.equal(roles.executor.model, 'deepseek-flash')
+  assert.equal(roles.executor.transport, 'dsh')
   assert.equal(roles.reviewer.available, true)
   assert.equal(roles.reviewer.transport, 'cli')
   assert.equal(roles.reviewer.command, 'kimi')
@@ -390,16 +458,40 @@ test('root detection excludes subagent and forked sessions', () => {
   assert.equal(isOrdinaryRootAgent({ session: { header: { parentSession: 'parent' } } }), false)
 })
 
-test('enabling routes a fresh root Session to Kimi and registers all three CLI providers', async () => {
+test('built-in default workflow encodes requirements first and parallel delivery', () => {
+  const standard = BUILTIN_WORKFLOWS.find((workflow) => workflow.id === DEFAULT_WORKFLOW_ID)
+  assert.ok(standard)
+  assert.equal(standard.builtin, true)
+  assert.equal(standard.manager, 'commander')
+  assert.equal(standard.requirements, 'executor')
+  assert.equal(standard.backend, 'executor')
+  assert.equal(standard.frontend, 'designer')
+  assert.equal(standard.reviewer, 'reviewer')
+  assert.equal(standard.video, null)
+  assert.equal(standard.parallel, true)
+  const dsLead = BUILTIN_WORKFLOWS.find((workflow) => workflow.id === 'ds-lead')
+  assert.equal(dsLead.manager, 'executor')
+  assert.equal(dsLead.backend, 'self')
+  assert.equal(dsLead.frontend, 'designer')
+  assert.equal(dsLead.reviewer, null)
+  assert.ok(BUILTIN_WORKFLOWS.length >= 6)
+})
+
+test('default workflow starts with DeepSeek requirements, then hands the Session to Kimi', async () => {
   const host = await createHost()
   const baseline = { provider: 'deepseek-account', model: 'deepseek-flash', reasoningEffort: 'high' }
   const agent = createFakeAgent('session-root', baseline)
   host.agents.push(agent)
   await host.emit('agent/created', { agent, source: 'startup' })
 
-  assert.deepEqual(agent.selection(), { provider: 'moonshotai-cn', model: 'kimi-k3.1-pro', reasoningEffort: 'max' })
+  assert.deepEqual(agent.selection(), baseline)
+  assert.match(agent.promptText(), /需求澄清官/)
+  assert.match(agent.promptText(), /DeepSeek V4\.1 Flash/)
+  assert.match(agent.promptText(), /confirm_requirements/)
+  assert.match(agent.promptText(), /需求确认单/)
   assert.ok(agent.events.some(([kind, value]) => kind === 'section' && value.name === 'chllm-sota:commander'))
-  assert.deepEqual(agent.events.filter(([kind]) => kind === 'tool').map(([, name]) => name), ['team_delegate'])
+  assert.deepEqual(agent.activeTools().sort(), ['confirm_requirements', 'team_delegate'])
+  assert.deepEqual(agent.activeTools(), ['team_delegate', 'confirm_requirements'])
   assert.deepEqual([...host.providers.keys()].sort(), [
     cliProviderName('designer'), cliProviderName('reviewer'), cliProviderName('video'),
   ].sort())
@@ -408,8 +500,33 @@ test('enabling routes a fresh root Session to Kimi and registers all three CLI p
     agentOptions: false, agentPreset: false, outputSchema: false, depthLimit: false,
   })
 
-  const definition = agent.tools[0]
-  const result = await definition.execute(
+  const delegate = activeTool(agent, 'team_delegate')
+  assert.deepEqual(delegate.parameters.properties.role.enum, ['executor', 'designer', 'reviewer'])
+  await assert.rejects(
+    () => delegate.execute(
+      { role: 'executor', description: '实现后端接口', task: '# 任务\n实现后端接口并通过测试。' },
+      { agent, signal: new AbortController().signal },
+    ),
+    /当前仍处于需求澄清阶段/,
+  )
+  assert.equal(host.starts.length, 0)
+
+  const handoff = await confirmRequirements(agent, '# 需求确认单\n目标：实现一个可运行的后端接口。')
+  assert.equal(handoff.kind, 'requirements-confirmed')
+  assert.match(handoff.manager, /Kimi K3\.1 Pro/)
+  assert.deepEqual(agent.selection(), { provider: 'moonshotai-cn', model: 'kimi-k3.1-pro', reasoningEffort: 'max' })
+  assert.deepEqual(agent.activeTools(), ['team_delegate'])
+  assert.equal(agent.activeTools().includes('confirm_requirements'), false)
+  assert.match(agent.promptText(), /项目总指挥/)
+  assert.match(agent.promptText(), /需求确认单摘要/)
+  assert.match(agent.promptText(), /实现一个可运行的后端接口/)
+  assert.match(agent.promptText(), /在同一轮里同时调用/)
+  assert.match(agent.promptText(), /审核结果只会直接反馈给你/)
+  assert.match(agent.promptText(), /Kimi K3\.2 Flash/)
+  assert.match(agent.promptText(), /MiniMax Code CLI/)
+
+  const managerDelegate = activeTool(agent, 'team_delegate')
+  const result = await managerDelegate.execute(
     { role: 'executor', description: '实现后端接口', task: '# 任务\n实现后端接口并通过测试。' },
     { agent, signal: new AbortController().signal },
   )
@@ -429,11 +546,17 @@ test('enabling routes a fresh root Session to Kimi and registers all three CLI p
 
 test('team_delegate sends reviewer and MiniMax tasks to their CLI subagent providers without DSH model options', async () => {
   const host = await createHost()
+  const applied = await host.workflowAction({ action: 'apply', workflowId: 'cinema' })
+  assert.equal(applied.statusCode, 200)
+  assert.equal(applied.body.activeWorkflowId, 'cinema')
+
   const baseline = { provider: 'deepseek-account', model: 'deepseek-flash', reasoningEffort: 'high' }
   const agent = createFakeAgent('session-cli', baseline)
   host.agents.push(agent)
   await host.emit('agent/created', { agent, source: 'startup' })
-  const definition = agent.tools[0]
+  await confirmRequirements(agent)
+  const definition = activeTool(agent, 'team_delegate')
+  assert.deepEqual(definition.parameters.properties.role.enum, ['executor', 'designer', 'reviewer', 'video'])
   const signal = new AbortController().signal
 
   const reviewer = await definition.execute(
@@ -484,7 +607,8 @@ test('CLI roles fail with an actionable message when the command is not installe
   const agent = createFakeAgent('session-cli-missing', baseline)
   host.agents.push(agent)
   await host.emit('agent/created', { agent, source: 'startup' })
-  const definition = agent.tools[0]
+  await confirmRequirements(agent)
+  const definition = activeTool(agent, 'team_delegate')
   await assert.rejects(
     () => definition.execute({ role: 'reviewer', description: '审核', task: '审核任务' }, { agent, signal: new AbortController().signal }),
     /未找到 Kimi Code CLI/,
@@ -502,7 +626,7 @@ test('status endpoint reports DSH routes, CLI roles, local commands, and install
   assert.equal(statusCode, 200)
   assert.equal(body.ok, true)
   assert.equal(body.plugin, '@local/chllm-sota')
-  assert.equal(body.version, '0.3.0')
+  assert.equal(body.version, '0.4.0')
   assert.equal(body.roles.commander.model, 'kimi-k3.1-pro')
   assert.equal(body.roles.executor.model, 'deepseek-flash')
   assert.equal(body.roles.reviewer.transport, 'cli')
@@ -514,7 +638,9 @@ test('status endpoint reports DSH routes, CLI roles, local commands, and install
   assert.equal(body.integrations.imageGen.available, true)
   assert.deepEqual(body.integrations.imageGen.tools, ['generate_image', 'edit_image'])
   assert.equal(body.integrations.videoTools.available, true)
+  assert.deepEqual(body.workflow, { id: 'standard', name: '标准协作', builtin: true })
   assert.equal(host.getRoute().path, STATUS_PATH)
+  assert.equal(host.getRoute(WORKFLOWS_PATH).path, WORKFLOWS_PATH)
 })
 
 test('initialize endpoint reports local desktop clients and CLI commands', async () => {
@@ -594,20 +720,25 @@ test('local environment detection normalizes probe evidence and includes CLI loo
   )
 })
 
-test('user input in an existing root Session is routed too; disabling restores the previous model', async () => {
+test('user input in an existing root Session attaches the workflow; disabling restores the user model', async () => {
   const host = await createHost()
-  const baseline = { provider: 'deepseek-account', model: 'deepseek-flash', reasoningEffort: 'high' }
+  const baseline = { provider: 'user-pick', model: 'user-model', reasoningEffort: 'low' }
   const existing = createFakeAgent('session-existing', baseline)
   host.agents.push(existing)
   await host.emit('agent/inbox/inserted', { agent: existing, message: { source: { kind: 'user' } } })
-  assert.equal(existing.selection().provider, 'moonshotai-cn')
-  assert.equal(existing.selection().model, 'kimi-k3.1-pro')
+  assert.deepEqual(existing.selection(), {
+    provider: 'deepseek-account', model: 'deepseek-flash', reasoningEffort: 'high',
+  })
+  assert.match(existing.promptText(), /需求澄清官/)
+  assert.ok(existing.activeTools().includes('confirm_requirements'))
 
   const child = createFakeAgent('session-child', baseline)
   child.session.header = { origin: 'subagent', parentSession: 'session-existing', delegationDepth: 1 }
   host.agents.push(child)
   await host.emit('agent/inbox/inserted', { agent: child, message: { source: { kind: 'user' } } })
   assert.deepEqual(child.selection(), baseline)
+  assert.deepEqual(child.activeTools(), [])
+  assert.equal(child.events.length, 0)
 
   host.dispose()
   assert.deepEqual(existing.selection(), baseline)
@@ -623,19 +754,366 @@ test('disabling the bundle removes its registrations and leaves normal defaults 
   assert.equal(next.events.length, 0)
   assert.equal(host.providers.size, 0)
   assert.equal(host.getRoute(STATUS_PATH), undefined)
+  assert.equal(host.getRoute(WORKFLOWS_PATH), undefined)
 })
 
-test('a resumed Session still on the commander route restores the DSH default on disable', async () => {
+test('a resumed Session on the manager route starts at requirements and restores the DSH default after handoff', async () => {
   const host = await createHost()
   const kimi = { provider: 'moonshotai-cn', model: 'kimi-k3.1-pro', reasoningEffort: 'max' }
   const resumed = createFakeAgent('session-resumed', kimi)
   host.agents.push(resumed)
   await host.emit('agent/inbox/inserted', { agent: resumed, message: { source: { kind: 'user' } } })
+  assert.deepEqual(resumed.selection(), {
+    provider: 'deepseek-account', model: 'deepseek-flash', reasoningEffort: 'high',
+  })
+  assert.match(resumed.promptText(), /需求澄清官/)
+  await confirmRequirements(resumed)
   assert.deepEqual(resumed.selection(), kimi)
   host.dispose()
   assert.deepEqual(resumed.selection(), {
     provider: 'deepseek-account', model: 'deepseek-flash', reasoningEffort: 'high',
   })
+})
+
+test('workflow helpers resolve slot assignments, readiness and phase-specific prompts', () => {
+  const definitions = normalizeRoleDefinitions()
+  const roles = resolveRoles(definitions, CATALOG, CLI_READY)
+  const standard = BUILTIN_WORKFLOWS.find((workflow) => workflow.id === DEFAULT_WORKFLOW_ID)
+  const delegate = workflowDelegateRoles(standard, roles)
+  assert.deepEqual(Object.keys(delegate), ['executor', 'designer', 'reviewer'])
+  assert.equal(delegate.executor.agentId, 'executor')
+  assert.equal(delegate.executor.provider, 'deepseek-account')
+  assert.equal(delegate.designer.agentId, 'designer')
+  assert.equal(delegate.designer.subagentProvider, cliProviderName('designer'))
+  assert.equal(delegate.reviewer.agentId, 'reviewer')
+  assert.deepEqual(workflowReadiness(standard, roles), { ready: true, issues: [] })
+
+  const requirementsPrompt = buildRequirementsPrompt(standard, roles)
+  assert.match(requirementsPrompt, /需求澄清官/)
+  assert.match(requirementsPrompt, /confirm_requirements/)
+  assert.match(requirementsPrompt, /DeepSeek V4\.1 Flash/)
+  const managerPrompt = buildManagerPrompt(standard, roles, {
+    requirementsOutcome: 'completed',
+    requirementsSummary: '验收：测试通过。',
+  })
+  assert.match(managerPrompt, /项目总指挥/)
+  assert.match(managerPrompt, /验收：测试通过/)
+  assert.match(managerPrompt, /在同一轮里同时调用/)
+  assert.match(managerPrompt, /审核结果只会直接反馈给你/)
+  assert.match(managerPrompt, /外部 CLI Agent 看不到 DSH 的工具/)
+
+  const dsLead = BUILTIN_WORKFLOWS.find((workflow) => workflow.id === 'ds-lead')
+  assert.deepEqual(Object.keys(workflowDelegateRoles(dsLead, roles)), ['designer'])
+  const dsPrompt = buildManagerPrompt(dsLead, roles, { requirementsOutcome: 'completed' })
+  assert.match(dsPrompt, /后端实现由你亲自负责/)
+  assert.match(dsPrompt, /并行开工/)
+  assert.doesNotMatch(dsPrompt, /role="executor"/)
+  assert.doesNotMatch(dsPrompt, /role="reviewer"/)
+  assert.ok(workflowReadiness(dsLead, resolveRoles(definitions, CATALOG, CLI_MISSING)).issues
+    .some((issue) => issue.slot === 'frontend'))
+  assert.throws(() => normalizeWorkflowDefinition({ name: '错误', manager: 'reviewer' }), /DSH 原生模型/)
+  assert.throws(
+    () => normalizeWorkflowDefinition({ name: '错误', manager: 'commander', requirements: 'designer' }),
+    /DSH 原生模型/,
+  )
+  assert.throws(
+    () => normalizeWorkflowDefinition({ name: '错误', manager: 'commander', parallel: 'yes' }),
+    /parallel/,
+  )
+})
+
+test('workflow catalog endpoint exposes presets, agents and live readiness', async () => {
+  const host = await createHost()
+  const { statusCode, body } = await host.workflows()
+  assert.equal(statusCode, 200)
+  assert.equal(body.ok, true)
+  assert.equal(body.defaultWorkflowId, DEFAULT_WORKFLOW_ID)
+  assert.equal(body.activeWorkflowId, DEFAULT_WORKFLOW_ID)
+  const standard = body.workflows.find((workflow) => workflow.id === DEFAULT_WORKFLOW_ID)
+  assert.ok(standard)
+  assert.equal(standard.builtin, true)
+  assert.equal(standard.taglineEn, 'Clarify first, then ship in parallel')
+  assert.equal(standard.readiness.ready, true)
+  assert.equal(body.workflows.find((workflow) => workflow.id === 'ds-lead').backend, 'self')
+  assert.equal(body.agents.find((agent) => agent.id === 'executor').kind, 'dsh')
+  assert.equal(body.agents.find((agent) => agent.id === 'executor').available, true)
+  assert.equal(body.agents.find((agent) => agent.id === 'executor').native, true)
+  assert.equal(body.agents.find((agent) => agent.id === 'commander').native, true)
+  assert.equal(body.agents.find((agent) => agent.id === 'reviewer').native, false)
+  assert.equal(body.agents.find((agent) => agent.id === 'designer').command, 'mcode')
+  assert.equal(body.slots.find((slot) => slot.id === 'requirements').allowNone, true)
+  assert.equal(body.slots.find((slot) => slot.id === 'manager').nativeOnly, true)
+  assert.equal(host.getRoute(WORKFLOWS_PATH).path, WORKFLOWS_PATH)
+
+  const noCli = await createHost({ detectCliAgents: () => CLI_MISSING })
+  const missing = await noCli.workflows()
+  const missingStandard = missing.body.workflows.find((workflow) => workflow.id === DEFAULT_WORKFLOW_ID)
+  assert.equal(missingStandard.readiness.ready, false)
+  assert.ok(missingStandard.readiness.issues.some((issue) => issue.slot === 'frontend'))
+  assert.ok(missingStandard.readiness.issues.some((issue) => issue.slot === 'reviewer'))
+  assert.equal(missing.body.agents.find((agent) => agent.id === 'designer').available, false)
+})
+
+test('workflow API validates drafts, protects built-ins, previews and resets', async () => {
+  const host = await createHost()
+  let response = await host.workflowAction({ action: 'apply', workflowId: 'missing' })
+  assert.equal(response.statusCode, 404)
+  assert.equal(response.body.error, 'workflow-not-found')
+
+  response = await host.workflowAction({ action: 'delete', workflowId: 'standard' })
+  assert.equal(response.statusCode, 400)
+  assert.equal(response.body.error, 'builtin-read-only')
+  response = await host.workflowAction({
+    action: 'save',
+    workflow: { id: 'standard', name: '覆盖内置', manager: 'commander' },
+  })
+  assert.equal(response.statusCode, 400)
+  assert.equal(response.body.error, 'builtin-read-only')
+  response = await host.workflowAction({ action: 'save', workflow: { name: '错误', manager: 'reviewer' } })
+  assert.equal(response.statusCode, 400)
+  assert.equal(response.body.error, 'invalid-workflow')
+  response = await host.workflowAction({
+    action: 'save',
+    workflow: { name: '错误需求官', manager: 'commander', requirements: 'designer' },
+  })
+  assert.equal(response.statusCode, 400)
+  assert.match(response.body.message, /DSH 原生模型/)
+  response = await host.workflowAction({ action: 'bogus' })
+  assert.equal(response.statusCode, 400)
+  assert.equal(response.body.error, 'unknown-action')
+  response = await host.workflowAction({})
+  assert.equal(response.statusCode, 400)
+
+  const beforePreview = (await host.workflows()).body.workflows.length
+  const preview = await host.workflowAction({
+    action: 'preview',
+    workflow: {
+      name: '预览样品',
+      manager: 'executor',
+      requirements: 'self',
+      backend: 'self',
+      frontend: 'designer',
+      reviewer: null,
+      video: null,
+      parallel: true,
+      customPrompt: '优先考虑可访问性。',
+    },
+  })
+  assert.equal(preview.statusCode, 200)
+  assert.equal(preview.body.workflow.id, 'preview-draft')
+  assert.equal(preview.body.readiness.ready, true)
+  assert.match(preview.body.prompts.requirements, /需求澄清官/)
+  assert.match(preview.body.prompts.manager, /后端实现由你亲自负责/)
+  assert.match(preview.body.prompts.manager, /优先考虑可访问性/)
+  assert.equal((await host.workflows()).body.workflows.length, beforePreview)
+
+  const saved = await host.workflowAction({
+    action: 'save',
+    activate: true,
+    workflow: {
+      name: '临时自定义',
+      manager: 'commander',
+      requirements: null,
+      backend: 'self',
+      frontend: 'designer',
+      reviewer: null,
+      video: null,
+      parallel: false,
+    },
+  })
+  assert.equal(saved.statusCode, 200)
+  const customId = saved.body.savedWorkflowId
+  assert.match(customId, /^custom-/)
+  assert.equal(saved.body.activeWorkflowId, customId)
+  const updated = await host.workflowAction({
+    action: 'save',
+    workflow: {
+      id: customId,
+      name: '临时自定义 v2',
+      manager: 'commander',
+      requirements: null,
+      backend: 'self',
+      frontend: 'designer',
+      reviewer: 'executor',
+      video: null,
+      parallel: true,
+    },
+  })
+  assert.equal(updated.statusCode, 200)
+  assert.equal(updated.body.savedWorkflowId, customId)
+  assert.equal(updated.body.workflows.find((workflow) => workflow.id === customId).name, '临时自定义 v2')
+  assert.equal(updated.body.activeWorkflowId, customId)
+  const deleted = await host.workflowAction({ action: 'delete', workflowId: customId })
+  assert.equal(deleted.statusCode, 200)
+  assert.equal(deleted.body.activeWorkflowId, DEFAULT_WORKFLOW_ID)
+  assert.equal(deleted.body.workflows.some((workflow) => workflow.id === customId), false)
+  const reset = await host.workflowAction({ action: 'reset' })
+  assert.equal(reset.statusCode, 200)
+  assert.equal(reset.body.activeWorkflowId, DEFAULT_WORKFLOW_ID)
+  assert.ok(reset.body.workflows.every((workflow) => workflow.builtin))
+})
+
+test('a custom workflow survives a host reload and assigns its roles to the next Session', async () => {
+  const store = createMemoryWorkflowStore()
+  const host = await createHost({ workflowStore: store })
+  const saved = await host.workflowAction({
+    action: 'save',
+    activate: true,
+    workflow: {
+      name: 'DS 调度实验',
+      manager: 'executor',
+      requirements: null,
+      backend: 'commander',
+      frontend: 'designer',
+      reviewer: 'executor',
+      video: null,
+      parallel: false,
+      customPrompt: '优先验证数据一致性和可访问性。',
+    },
+  })
+  assert.equal(saved.statusCode, 200)
+  const customId = saved.body.savedWorkflowId
+  assert.equal(saved.body.workflows.find((workflow) => workflow.id === customId).readiness.ready, true)
+  await settlePersistence()
+  assert.equal(store.snapshot().activeWorkflowId, customId)
+  assert.equal(store.snapshot().customWorkflows[0].name, 'DS 调度实验')
+  host.dispose()
+
+  const reloaded = await createHost({ workflowStore: store })
+  const catalog = await reloaded.workflows()
+  assert.equal(catalog.body.activeWorkflowId, customId)
+  assert.ok(catalog.body.workflows.some((workflow) => workflow.id === customId && workflow.name === 'DS 调度实验'))
+  const agent = createFakeAgent('session-custom', {
+    provider: 'deepseek-account', model: 'deepseek-flash', reasoningEffort: 'high',
+  })
+  reloaded.agents.push(agent)
+  await reloaded.emit('agent/created', { agent, source: 'startup' })
+  assert.deepEqual(agent.selection(), {
+    provider: 'deepseek-account', model: 'deepseek-flash', reasoningEffort: 'high',
+  })
+  assert.match(agent.promptText(), /DS 调度实验/)
+  assert.match(agent.promptText(), /项目总指挥/)
+  assert.match(agent.promptText(), /没有独立的需求澄清阶段/)
+  assert.match(agent.promptText(), /关闭了前后端并行启动/)
+  assert.match(agent.promptText(), /优先验证数据一致性和可访问性/)
+  assert.doesNotMatch(agent.promptText(), /需求澄清官/)
+  assert.deepEqual(agent.activeTools(), ['team_delegate'])
+  const delegate = activeTool(agent, 'team_delegate')
+  assert.deepEqual(delegate.parameters.properties.role.enum, ['executor', 'designer', 'reviewer'])
+  const signal = new AbortController().signal
+  await delegate.execute({ role: 'executor', description: '后端', task: '实现后端。' }, { agent, signal })
+  assert.equal(reloaded.starts.at(-1).provider, 'spawn')
+  assert.equal(reloaded.starts.at(-1).agentOptions.provider, 'moonshotai-cn')
+  await delegate.execute({ role: 'reviewer', description: '审查', task: '审查实现。' }, { agent, signal })
+  assert.equal(reloaded.starts.at(-1).provider, 'spawn')
+  assert.equal(reloaded.starts.at(-1).agentOptions.provider, 'deepseek-account')
+  await delegate.execute({ role: 'designer', description: '前端', task: '实现页面。' }, { agent, signal })
+  assert.equal(reloaded.starts.at(-1).provider, cliProviderName('designer'))
+})
+
+test('applying a workflow rebinds blank Sessions but leaves started Sessions on their snapshot', async () => {
+  const store = createMemoryWorkflowStore()
+  const host = await createHost({ workflowStore: store })
+  const baseline = { provider: 'deepseek-account', model: 'deepseek-flash', reasoningEffort: 'high' }
+  const blank = createFakeAgent('session-blank', baseline)
+  const started = createFakeAgent('session-started', baseline)
+  host.agents.push(blank, started)
+  await host.emit('agent/created', { agent: blank, source: 'startup' })
+  await host.emit('agent/created', { agent: started, source: 'startup' })
+  await host.emit('agent/inbox/inserted', {
+    agent: started,
+    message: { source: { kind: 'user' } },
+  })
+  await settlePersistence()
+  assert.match(blank.promptText(), /需求澄清官/)
+  assert.match(started.promptText(), /需求澄清官/)
+
+  const applied = await host.workflowAction({ action: 'apply', workflowId: 'direct' })
+  assert.equal(applied.statusCode, 200)
+  await settlePersistence()
+
+  assert.deepEqual(blank.selection(), {
+    provider: 'moonshotai-cn', model: 'kimi-k3.1-pro', reasoningEffort: 'max',
+  })
+  assert.match(blank.promptText(), /直接开工/)
+  assert.match(blank.promptText(), /项目总指挥/)
+  assert.doesNotMatch(blank.promptText(), /需求澄清官/)
+  assert.deepEqual(blank.activeTools(), ['team_delegate'])
+
+  assert.deepEqual(started.selection(), baseline)
+  assert.match(started.promptText(), /需求澄清官/)
+  assert.deepEqual(started.activeTools().sort(), ['confirm_requirements', 'team_delegate'])
+  assert.equal(store.snapshot().sessions['session-blank'].workflow.id, 'direct')
+  assert.equal(store.snapshot().sessions['session-started'].workflow.id, 'standard')
+})
+
+test('requirements handoff and summary survive a host reload', async () => {
+  const store = createMemoryWorkflowStore()
+  const first = await createHost({ workflowStore: store })
+  const agent = createFakeAgent('session-persisted', {
+    provider: 'deepseek-account', model: 'deepseek-flash', reasoningEffort: 'high',
+  })
+  first.agents.push(agent)
+  await first.emit('agent/created', { agent, source: 'startup' })
+  assert.match(agent.promptText(), /需求澄清官/)
+  const handoff = await confirmRequirements(agent, '# 需求确认单\n验收：测试通过。')
+  assert.equal(handoff.kind, 'requirements-confirmed')
+  assert.equal(store.snapshot().sessions['session-persisted'].phase, 'manager')
+  assert.equal(store.snapshot().sessions['session-persisted'].requirementsSummary, '# 需求确认单\n验收：测试通过。')
+  first.dispose()
+
+  const second = await createHost({ workflowStore: store })
+  const resumed = createFakeAgent('session-persisted', {
+    provider: 'moonshotai-cn', model: 'kimi-k3.1-pro', reasoningEffort: 'max',
+  })
+  second.agents.push(resumed)
+  await second.emit('agent/inbox/inserted', {
+    agent: resumed,
+    message: { source: { kind: 'user' } },
+  })
+  assert.deepEqual(resumed.selection(), {
+    provider: 'moonshotai-cn', model: 'kimi-k3.1-pro', reasoningEffort: 'max',
+  })
+  assert.match(resumed.promptText(), /项目总指挥/)
+  assert.match(resumed.promptText(), /需求确认单摘要/)
+  assert.match(resumed.promptText(), /验收：测试通过/)
+  assert.equal(resumed.activeTools().includes('confirm_requirements'), false)
+  assert.deepEqual(resumed.activeTools(), ['team_delegate'])
+  second.dispose()
+  assert.deepEqual(resumed.selection(), {
+    provider: 'deepseek-account', model: 'deepseek-flash', reasoningEffort: 'high',
+  })
+})
+
+test('an unavailable requirements agent falls back to a manager-led clarification with a warning', async () => {
+  const host = await createHost({ catalog: [CATALOG[1]] })
+  const kimi = { provider: 'moonshotai-cn', model: 'kimi-k3.1-pro', reasoningEffort: 'max' }
+  const agent = createFakeAgent('session-fallback', kimi)
+  host.agents.push(agent)
+  await host.emit('agent/created', { agent, source: 'startup' })
+  assert.deepEqual(agent.selection(), kimi)
+  assert.equal(agent.activeTools().includes('confirm_requirements'), false)
+  assert.deepEqual(agent.activeTools(), ['team_delegate'])
+  assert.match(agent.promptText(), /负责需求澄清，但该角色当前未就绪/)
+  assert.match(agent.promptText(), /项目总指挥/)
+})
+
+test('file workflow store writes atomically and reads back the durable state', async () => {
+  const directory = await mkdtemp(join(tmpdir(), 'chllm-sota-workflow-'))
+  try {
+    const store = createFileWorkflowStore(join(directory, 'nested', 'workflows.json'))
+    assert.equal(await store.load(), null)
+    const value = {
+      version: 1,
+      activeWorkflowId: 'standard',
+      customWorkflows: [{ id: 'custom-test', name: '测试' }],
+      sessions: {},
+    }
+    await store.save(value)
+    assert.deepEqual(await store.load(), value)
+  } finally {
+    await rm(directory, { recursive: true, force: true })
+  }
 })
 
 test('DEFAULT_ROLES is immutable configuration', () => {

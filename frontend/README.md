@@ -1,31 +1,63 @@
 # 多模型协作插件 `@local/chllm-sota`
 
-这是可直接安装的 DSH 完整插件。`index.js` 是 Host 后端，`client.js` 是模型娘介绍页，`cordis.patch.yml` 声明插件行。
+这是可直接安装的 DSH 完整插件（0.4.0）。`index.js` 是 Host 后端，`client.js` 是模型娘介绍页与工作流编排工作台，`cordis.patch.yml` 声明插件行。
 
-## 已实现行为
+## 默认工作流：标准协作
 
-- 开启插件后，新会话自动交给 **Kimi K3.1 Pro** 总指挥（由 DSH 模型路由调用）；已打开的主会话在下一次用户输入时也会接入。子代理、分叉会话不会被误切换。总指挥保留 DSH 原有全部工具，并能通过 `team_delegate` 分工。
-- 角色执行方式：
-  - `executor`：DeepSeek V4.1 Flash，DSH 原生 `spawn` 子会话；
-  - `reviewer`：Kimi K3.2 Flash，交给本机 **Kimi Code CLI**（`kimi --model k3.2-flash --prompt --stdin --output-format stream-json`），使用它自己的工具；
-  - `designer` / `video`：**MiniMax Code CLI**（`mcode exec`，stdin 任务书，JSON 结果），使用它自己的文件、终端等工具。默认 `--permission full --prompt-mode coding --effort high`，模型用 CLI 默认值，可通过 `config.roles` 覆盖。
-- 子代理只收到总指挥的任务书；DSH 原生 worker 通过 `send_message` 继续沟通，CLI worker 是一次性进程，返工时重新派发完整任务书。需要千问生图时由总指挥或 DSH worker 调用已安装 `dsh-image-gen` 的 `generate_image`、`generate_images`、`edit_image`，再把产物路径写进 CLI 任务书。
-- 页面“配置检测”读取 `GET /plugins/chllm-sota/status`：总指挥/执行者看 DSH 模型路由，审核与 MiniMax 看本机 CLI 命令是否存在，同时显示生图/视频工具状态。“重新检测”即时刷新。
-- 左侧导航底部“初始化”按钮调用 `POST /plugins/chllm-sota/initialize`，同时检测 Windows 上的 Kimi/MiniMax 桌面客户端与 `kimi` / `mcode` 命令，在弹窗中逐项显示状态；只读，不安装、不读取 API Key。
-- 关闭插件会卸载总指挥提示词、`team_delegate`、三个 CLI 外部子代理 provider、状态与初始化接口，并恢复被接管的当前会话；新会话回到 DSH 默认模型。只需在 DSH Plugins 页面切换一次。
+开启插件后，新的普通 DSH 会话默认先进入 **标准协作**：
+
+1. **需求澄清**：先由 **DeepSeek V4.1 Flash**（DSH 模型路由）与用户讨论、确认需求。页面上的“初始化”与本工作流无关，初始化仍是只读环境检测。需求阶段只提供 `confirm_requirements` 交接工具；`team_delegate` 在此时调用会被拒绝。
+2. **规划与管理**：用户确认后，DeepSeek 提交需求确认单；同一个会话自动切到 **Kimi K3.1 Pro** 总指挥，并立刻进入规划阶段。确认单随交接结果留在对话中，K3.1 Pro 不重复询问已确认内容。
+3. **并行实施**：K3.1 Pro 在同一轮里用 `team_delegate` 同时派发 `executor` 后端（**DeepSeek V4.1 Flash**，DSH 原生子会话）与 `designer` 前端（**MiniMax M4**，MiniMax Code CLI），前后端一起开工。
+4. **独立审查**：`reviewer`（**Kimi K3.2 Flash**，Kimi Code CLI）审核实现、测试证据与风险。审核意见只会直接回到 K3.1 Pro；由总指挥分类、派给对应执行者修复并复审，直到关键问题关闭再交付。
+5. **验收交付**：K3.1 Pro 汇总产物、验证情况与未解决风险。
+
+视频生成不在默认链路中；“全栈影像”预设和自定义工作流可以启用它。已经开始的会话保留各自启动时的工作流；切换默认工作流会重新绑定尚未收到用户消息的空白会话，新会话使用新选择。
+
+## 工作流选择页
+
+左侧导航新增“工作流选择”，对应 `GET/POST /plugins/chllm-sota/workflows`。页面会读取 Host 实时状态并显示 Agent、DSH 模型路由、CLI 的可用性。内置预设：
+
+- **标准协作**（默认）：DeepSeek 需求 → K3.1 Pro 规划 → DeepSeek 后端 + MiniMax 前端并行 → K3.2 审核。
+- **DeepSeek 主理**：DeepSeek 先确认需求，再兼任总指挥与后端；MiniMax M4 做前端；无独立审核与视频。
+- **快速双线**：保留需求澄清与前后端并行，关闭独立审核与视频。
+- **全栈影像**：标准协作加 MiniMax 视频生成。
+- **直接开工**：跳过独立需求澄清，K3.1 Pro 直接规划，前后端并行，K3.2 审核。
+- **Kimi 设计互换**：K3.1 Pro 既当总指挥，也作为 DSH 原生前端 worker；DeepSeek 做后端。
+
+还可以从预设复制编辑，或从零编排自定义工作流：
+
+- 总指挥、需求澄清、后端、前端、独立审查、视频生成六类角色都可改派；总指挥与需求澄清只能选 DSH 原生 Agent，worker 可在当前五个 Agent 中任选，或设为“总指挥兼任”/“未启用”。
+- 前后端同时开工可以开关；需求澄清可以关闭；独立审查和视频可以自由启用或关闭。
+- 可填写自定义调度指令，实时查看“调度提示词”预览；缺少 CLI 或模型路由时会给出明确的未就绪警告。
+- 支持保存/仅保存/应用、编辑、删除、恢复默认；“应用并新建对话”会先应用工作流，再调用 DSH 的新会话入口。
+- 自定义工作流与当前选择保存在 `$DSH_HOME/plugin-data/chllm-sota/workflows-<profile>.json`（可由 Host 的 `workflowStore` 选项覆盖；文件只含工作流与阶段状态，不含对话或任何密钥）。
+
+工作流的完整字段、API 动作、当前限制见 [backend/README.md](../backend/README.md)。
+
+## 其他已实现行为
+
+- 角色调用通道：
+  - 总指挥、需求澄清、DSH 原生 worker：走 DSH 模型路由；当前内置 Agent 池为 Kimi K3.1 Pro 与 DeepSeek V4.1 Flash。
+  - `reviewer`（Kimi K3.2 Flash）与 `designer`/`video`（MiniMax M4）：外部 CLI Agent，通过各自 CLI 的只读 stdin 任务书运行，使用它们自己的文件、终端等工具。
+  - 一个工作流的 worker 槽可以指派任意内置 Agent；被指派为 worker 的 Agent 沿用它的原生传输方式（DSH 子会话或 CLI）。
+- 子代理只收到总指挥的任务书；DSH 原生 worker 可通过 `send_message` 继续沟通，CLI worker 是一次性进程，返工时重新派发完整任务书。需要千问生图时由总指挥或 DSH worker 调用已安装 `dsh-image-gen` 的 `generate_image`、`generate_images`、`edit_image`，再把产物路径写进 CLI 任务书。
+- 页面“配置检测”读取 `GET /plugins/chllm-sota/status`，显示基础 Agent/模型路由、CLI 和生图/视频工具状态；“重新检测”即时刷新。
+- 左侧导航底部“初始化”按钮调用 `POST /plugins/chllm-sota/initialize`，检测 Windows 上的 Kimi/MiniMax 桌面客户端与 `kimi` / `mcode` 命令，在弹窗中逐项显示状态；只读，不安装、不读取 API Key。
+- 关闭插件会卸载总指挥提示词、`team_delegate`、三个 CLI 外部子代理 provider、状态/初始化/工作流接口，并恢复被接管会话的模型；只需在 DSH Plugins 页面切换一次。工作流及会话阶段状态保留，重新开启后会继续读取。
 
 ## 安装和使用
 
-1. 在 DSH **设置 → 模型** 中配置 Kimi API（`moonshotai-cn` 或 `moonshotai`，模型 `kimi-k3.1-pro`）和现有 DeepSeek 执行者。总指挥通过 DSH API 调用，不依赖本机 Kimi 客户端。
+1. 在 DSH **设置 → 模型** 中配置 Kimi API（`moonshotai-cn` 或 `moonshotai`，模型 `kimi-k3.1-pro`）和现有 DeepSeek 执行者。总指挥与需求澄清通过 DSH API 调用，不依赖本机 Kimi 客户端。
 2. 安装并登录官方 [Kimi Code CLI](https://www.kimi.com/code/docs/kimi-code-cli/guides/getting-started.html)（命令 `kimi`）与 [MiniMax Code CLI](https://code.minimax.cn/docs/cli/quick-start)（命令 `mcode`）。在终端确认 `where kimi`、`where mcode` 有路径；安装完成后重启 DSH，使其继承新的 PATH。
 3. 配好 `dsh-image-gen` 的千问凭据（继续使用现有配置）。在 DSH **Plugins → Add plugin** 选择本目录 `frontend/`，保持“多模型协作”开启。
-4. **新建对话**输入总任务。Kimi 先写计划和自包含任务书，再调用 `team_delegate`：`executor` 进入 DSH 原生子会话，`reviewer` / `designer` / `video` 交给对应 CLI Agent 进程；完成后结果以 DSH 完成通知回到总指挥。
-5. 关闭分工只需在 Plugins 页面停用插件，不需要改模型配置或代码。
+4. 打开“工作流选择”：保持默认的“标准协作”，或选择/编排自己的团队；点“应用并新建对话”或直接到 DSH 新建会话。
+5. 第一轮先用 DeepSeek 确认需求。需求明确后，DeepSeek 调 `confirm_requirements` 交棒给 K3.1 Pro；之后 K3.1 Pro 会按工作流规划、并行派发、审核与验收。
 
-角色路由默认从 DSH 模型目录与本机 PATH 自动发现。需要自定义 CLI 模型或权限时，在插件行 `config.roles` 中设置 `cliModel` / `cliPermission` / `cliPromptMode` / `reasoningEffort` / `timeoutMs`；模型路由可用 `provider/model/reasoningEffort` 覆盖。
+角色路由默认从 DSH 模型目录与本机 PATH 自动发现。需要自定义 CLI 模型或权限时，在插件行 `config.roles` 中设置 `cliModel` / `cliPermission` / `cliPromptMode` / `reasoningEffort` / `timeoutMs`；模型路由可用 `provider/model/reasoningEffort` 覆盖。当前 UI 的工作流编排只使用已有五个 Agent，不会凭空创建新的 provider 或 CLI 命令。
 
 ## 素材与开发
 
 - 原始素材在 `photo/`，只读；`scripts/make-assets.ps1` 生成 `assets/`，`scripts/inline-assets.mjs` 将图片内联到 `client.js` 的 ASSETS 块。
 - Host 后端不依赖额外 npm 包，也不需要构建；通过本地目录 `link:` 安装后，DSH HMR 可热重载修改。
-- 后端逻辑测试位于 [backend/test/plugin.test.mjs](../backend/test/plugin.test.mjs)，技术路线和配置说明见 [backend/README.md](../backend/README.md)。
+- 后端逻辑测试位于 [backend/test/plugin.test.mjs](../backend/test/plugin.test.mjs)，技术路线和配置说明见 [backend/README.md](../backend/README.md)。当前 `node backend/test/plugin.test.mjs` 覆盖 28 项测试。
