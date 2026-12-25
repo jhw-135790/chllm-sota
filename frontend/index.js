@@ -23,8 +23,9 @@ export const STATUS_PATH = '/plugins/chllm-sota/status'
 export const INITIALIZE_PATH = '/plugins/chllm-sota/initialize'
 export const WORKFLOWS_PATH = '/plugins/chllm-sota/workflows'
 export const RECORDS_PATH = '/plugins/chllm-sota/records'
+export const SESSION_STATUS_PATH = '/plugins/chllm-sota/session-status'
 export const PLUGIN_NAME = '@local/chllm-sota'
-export const PLUGIN_VERSION = '0.4.0'
+export const PLUGIN_VERSION = '0.5.0'
 export const inject = ['llm', 'tools', 'subagents', 'agents']
 
 const DELEGATE_TOOL = 'team_delegate'
@@ -988,6 +989,98 @@ export function buildWorkflowSlotCatalog() {
     allowSelf: true,
   }))
   return [...leading, ...workers]
+}
+
+/**
+ * Step keys a workflow passes through. They are deliberately transport- and
+ * language-neutral: the client localizes the labels and the public API only
+ * publishes these keys.
+ */
+export function workflowStageKeys(workflow) {
+  if (!workflow) return []
+  const steps = []
+  if (workflow.requirements) steps.push('requirements')
+  steps.push('plan')
+  if (workflow.backend || workflow.frontend) steps.push('build')
+  if (workflow.reviewer) steps.push('review')
+  if (workflow.video) steps.push('video')
+  steps.push('deliver')
+  return steps
+}
+
+const PULSE_STEP_FOR_WORKER_ROLE = Object.freeze({
+  executor: 'build',
+  designer: 'build',
+  reviewer: 'review',
+  video: 'video',
+})
+
+function recordStartedAt(record) {
+  const value = Date.parse(record && record.startedAt)
+  return Number.isFinite(value) ? value : 0
+}
+
+/**
+ * Thin, read-only inference used by the composer pulse. Requirements and
+ * handoff are exact (`phase`); inside the manager phase the latest delegation
+ * or CLI call is the most trustworthy hint available. A completed build with
+ * no reviewer keeps "build" as the last reached step and points to the next
+ * configured step, which keeps "next" honest without inventing completion.
+ */
+export function inferWorkflowStage(workflow, phase, records = []) {
+  const steps = workflowStageKeys(workflow)
+  if (!workflow || !steps.length) return { steps, step: null, nextStep: null }
+  if (!phase) return { steps, step: null, nextStep: steps[0] || null }
+  if (phase === 'requirements' && steps.includes('requirements')) {
+    return { steps, step: 'requirements', nextStep: steps[1] || null }
+  }
+  if (phase !== 'manager') return { steps, step: null, nextStep: steps[0] || null }
+
+  const workers = (Array.isArray(records) ? records : [])
+    .map((record, index) => ({ record, index }))
+    .filter(({ record }) => record && (record.kind === 'delegation' || record.kind === 'cli_call'))
+    .sort((a, b) => (recordStartedAt(b.record) - recordStartedAt(a.record)) || (a.index - b.index))
+    .map(({ record }) => record)
+
+  let step = 'plan'
+  if (workers.length) {
+    const running = workers.filter((record) => record.status === 'running')
+    const candidates = running.length ? running : [workers[0]]
+    let bestIndex = -1
+    for (const record of candidates) {
+      const candidate = PULSE_STEP_FOR_WORKER_ROLE[record.role]
+      if (!candidate || !steps.includes(candidate)) continue
+      const index = steps.indexOf(candidate)
+      if (index > bestIndex) {
+        bestIndex = index
+        step = candidate
+      }
+    }
+    if (bestIndex < 0) step = steps.includes('build') ? 'build' : 'plan'
+  }
+  if (!steps.includes(step)) step = 'plan'
+  const index = steps.indexOf(step)
+  return { steps, step, nextStep: index >= 0 ? steps[index + 1] || null : null }
+}
+
+function summarizeSessionActivity(records) {
+  let calls = 0
+  let delegations = 0
+  let running = 0
+  let totalTokens = 0
+  let durationMs = 0
+  for (const record of records) {
+    if (record.status === 'running') running += 1
+    if (record.kind === 'delegation') {
+      delegations += 1
+      continue
+    }
+    if (record.kind !== 'model_call' && record.kind !== 'cli_call') continue
+    calls += 1
+    if (Number.isFinite(record.durationMs)) durationMs += record.durationMs
+    if (record.usage && Number.isFinite(record.usage.totalTokens)) totalTokens += record.usage.totalTokens
+  }
+  return { records: records.length, calls, delegations, running, totalTokens, durationMs }
 }
 
 /** Default durable location for the chosen workflow and per-session phases. */
@@ -2662,6 +2755,50 @@ export async function apply(ctx, rawConfig = {}, options = {}) {
     }
   }
 
+  /**
+   * Read-only snapshot for the composer pulse. It exposes workflow/progress
+   * metadata only (never prompts, messages or credentials): enough for the
+   * "now / next" popover to stay in step with the current Session.
+   */
+  function sessionStatusPayload(sessionId) {
+    const trimmed = typeof sessionId === 'string' ? sessionId.trim() : ''
+    if (!trimmed) return null
+    let entry = null
+    for (const candidate of managed.values()) {
+      if (candidate.sessionId === trimmed) {
+        entry = candidate
+        break
+      }
+    }
+    const saved = state.sessionStates[trimmed] || null
+    const workflow = (entry && entry.workflow) || (saved && saved.workflow) || state.activeWorkflow || null
+    const phase = entry ? entry.phase : (saved ? saved.phase : null)
+    const requirementsOutcome = entry ? entry.requirementsOutcome : (saved ? saved.requirementsOutcome : null)
+    const hasUserInput = entry ? entry.hasUserInput === true : Boolean(saved && saved.hasUserInput)
+    const records = activity.list({ sessionId: trimmed, limit: 500 })
+    const stage = inferWorkflowStage(workflow, phase, records)
+    const running = records.some((record) => record.status === 'running')
+    return {
+      ok: true,
+      plugin: PLUGIN_NAME,
+      version: PLUGIN_VERSION,
+      generatedAt: new Date().toISOString(),
+      sessionId: trimmed,
+      known: Boolean(entry || saved),
+      managed: Boolean(entry),
+      phase: phase || null,
+      requirementsOutcome: requirementsOutcome || null,
+      hasUserInput,
+      workflow,
+      agents: buildWorkflowAgentCatalog(state.roles),
+      steps: stage.steps,
+      step: stage.step,
+      nextStep: stage.nextStep,
+      running,
+      activity: summarizeSessionActivity(records),
+      updatedAt: (saved && saved.updatedAt) || null,
+    }
+  }
 
   function roleForAgent(agent) {
     if (isOrdinaryRootAgent(agent)) return { role: 'commander', delegationId: null }
@@ -2948,6 +3085,46 @@ export async function apply(ctx, rawConfig = {}, options = {}) {
         return undefined
       },
     }), 'chllm-sota: activity records route')
+
+    webCtx.effect(() => webCtx.webServer.register({
+      kind: 'exact',
+      path: SESSION_STATUS_PATH,
+      handler: (req, res) => {
+        if (req.method !== 'GET') {
+          writeJson(res, 405, { ok: false, error: 'method-not-allowed' })
+          return undefined
+        }
+        let url
+        try {
+          url = new URL(req.url || '/', 'http://dsh.local')
+        } catch {
+          writeJson(res, 400, { ok: false, error: 'invalid-url' })
+          return undefined
+        }
+        const sessionId = url.searchParams.get('sessionId')
+        if (!sessionId || !sessionId.trim()) {
+          writeJson(res, 400, {
+            ok: false,
+            plugin: PLUGIN_NAME,
+            error: 'missing-session-id',
+            message: '缺少 sessionId 查询参数。',
+          })
+          return undefined
+        }
+        try {
+          writeJson(res, 200, sessionStatusPayload(sessionId))
+        } catch (error) {
+          log('warn', 'session status failed:', readableError(error))
+          writeJson(res, 500, {
+            ok: false,
+            plugin: PLUGIN_NAME,
+            error: 'session-status-failed',
+            message: readableError(error),
+          })
+        }
+        return undefined
+      },
+    }), 'chllm-sota: session status route')
 
     webCtx.effect(() => webCtx.webServer.register({
       kind: 'exact',

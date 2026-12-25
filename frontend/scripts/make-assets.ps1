@@ -1,4 +1,4 @@
-﻿param(
+param(
   [string]$Root = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
 )
 
@@ -77,3 +77,8 @@ $minimax = Join-Path $photo 'nimimax娘大图.jpg'
 Export-Crop -Source $minimax -X 0 -Y 0 -W 1052 -H 1870 -MaxH 1200 -Target (Join-Path $out 'minimax-portrait.jpg') -Quality 84
 Export-Crop -Source $minimax -X 270 -Y 0 -W 440 -H 440 -MaxH 192 -Target (Join-Path $out 'minimax-avatar.jpg') -Quality 86
 Export-Crop -Source (Join-Path $photo 'minimax娘头像.jpg') -X 0 -Y 0 -W 1920 -H 1080 -MaxH 720 -Target (Join-Path $out 'minimax-cover.jpg') -Quality 82
+
+# ---- Author note artwork: keep the original red poster intact ----
+$authorArt = Join-Path $photo '作者的话配图.jpg'
+Copy-Item -LiteralPath $authorArt -Destination (Join-Path $out 'author-cover.jpg') -Force
+Write-Output 'author-cover.jpg  (copied as-is)'

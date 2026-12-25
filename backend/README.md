@@ -1,6 +1,6 @@
 # 多模型协作插件：后端技术路线与使用说明
 
-实现状态：**已实现（0.4.0）**。完整 DSH 插件位于 [frontend](../frontend/README.md)，Host 后端在 [frontend/index.js](../frontend/index.js)，前端页面在 [frontend/client.js](../frontend/client.js)。
+实现状态：**已实现（0.5.0）**。完整 DSH 插件位于 [frontend](../frontend/README.md)，Host 后端在 [frontend/index.js](../frontend/index.js)，前端页面在 [frontend/client.js](../frontend/client.js)。
 
 ## 默认工作流：标准协作
 
@@ -23,6 +23,7 @@
 - 若需求澄清 Agent 暂不可用，会由总指挥先以最少问题确认需求并在提示词中注明该缺口；若总指挥不可用，插件不会强行接管会话。
 - 需求阶段、确认单、当前工作流和会话阶段会持久化，插件重载或 DSH 重启后从保存点继续，不会因为重启重新回到需求阶段。
 - 没有独立需求阶段的工作流（如“直接开工”）会跳过 `confirm_requirements`，总指挥直接开始规划。
+- **输入框协作进度**：Host 提供只读 `GET /plugins/chllm-sota/session-status?sessionId=…`，按会话返回当前阶段、下一步与后续步骤；客户端在 DSH 输入框工具行注册「多模态协作 · 已开启」小窗，点击展开进度卡（详见下文）。
 - 关闭插件会恢复被接管会话的原始模型，并卸载提示词、工具与界面接口；工作流与会话阶段数据仍保留。
 
 ## 工作流模型与扩展
@@ -69,6 +70,26 @@
 
 会话归属规则：已开始（收到过用户消息）的会话保留启动时的工作流快照；尚未开始的空白会话会跟随当前默认工作流重新绑定。工作流选择页提示了这一点，新会话则总是使用当前默认工作流。
 
+## 输入框协作进度（session-status）
+
+`GET /plugins/chllm-sota/session-status?sessionId=<id>` 是只读的小接口，不调用模型、不返回聊天内容或任务书原文。`sessionId` 必填（缺失返回 400 `missing-session-id`），其他方法返回 405。成功响应包含：
+
+- `sessionId`、`known`（有已保存或活动的会话快照）、`managed`（当前进程里仍有被接管的 Agent）、`phase`、`requirementsOutcome`、`hasUserInput`、`updatedAt`；
+- `workflow`（完整规范化定义）、`agents`（含 `family` / `name` / `available` 的 Agent 目录）与 `workflowStageKeys` 生成的 `steps`；
+- `step`（当前阶段；未接入会话为 `null`）、`nextStep`（下一个启用阶段；无下一步为 `null`）、`running`（本会话是否有 `running` 活动记录）；
+- `activity: { records, calls, delegations, running, totalTokens, durationMs }` 会话级摘要（`calls` = `model_call` + `cli_call`，不含 `delegation`，与全局汇总口径一致）。
+
+阶段键固定为 `requirements`（需求启用时）、`plan`、`build`（后端或前端启用时）、`review`（启用审核时）、`video`（启用视频时）、`deliver`。判定规则（`inferWorkflowStage`）：
+
+1. `phase=requirements` → `requirements`；
+2. `phase=manager` 且该 `sessionId` 没有 `delegation` / `cli_call` 记录 → `plan`；
+3. 有 worker 记录：优先取状态为 `running` 的记录，否则取 `startedAt` 最新的一条，按 `role` 映射：`executor` / `designer` → `build`，`reviewer` → `review`，`video` → `video`；
+4. 当前步骤之后的下一个 `steps` 元素即 `nextStep`；若当前记录已到最后一个阶段则为 `null`。
+
+这只是当前可观察记录下的“最近进展”推断（不额外写入会话日志，不改阶段状态）；若一个阶段没有 worker 记录（例如总指挥兼任实现或自我审查），会继续显示规划阶段与下一步。客户端在弹窗打开时立即刷新，打开期间每 3 秒刷新；`step` 为空且 `known=false` 时显示“当前会话尚未接入”，`nextStep` 取默认工作流首步。
+
+客户端在 `conversation.input.left` 注册 `chllm-sota-pulse`（order 20），小窗展开所需的样式随组件自身挂载（`pulseCss`）；「打开工作流选择」通过 `layout.selectPanel('chllm-sota')` 切到主页面，并用 `requestedView` 让 Page 在挂载时选中「工作流选择」。
+
 ## 电脑上的配置
 
 1. **DSH 模型**：在 **设置 → 模型** 配置 Kimi API（`moonshotai-cn` 或 `moonshotai`，模型 `kimi-k3.1-pro`）和现有 DeepSeek（`deepseek-account / deepseek-flash`）。默认工作流需要 DeepSeek 做需求澄清/后端、Kimi K3.1 Pro 做规划管理。
@@ -78,7 +99,7 @@
 
 ## 模型工作记录
 
-记录文件默认是 `%DSH_HOME%\chllm-sota\activity.jsonl`（未设置 `DSH_HOME` 时是 `~/.dsh/chllm-sota/activity.jsonl`），每行是某条记录的最新 JSON 快照，按 `id` 取最后一条即可还原状态。文件不进仓库，也不记录 API Key、环境变量或工具输出；`prompt` 会保存总指挥写的完整任务书，可能包含工作区内容，请按内部资料保护。记录写入失败只记 warning，不影响模型调用。
+记录文件默认是 `%DSH_HOME%\chllm-sota\activity.jsonl`（未设置 `DSH_HOME` 时是 `~/.dsh/chllm-sota/activity.jsonl`），每行是某条记录的最新 JSON 快照，按 `id` 取最后一条即可还原状态。文件不进仓库，也不记录 API Key、环境变量或工具输出；`prompt` 会保存总指挥写的完整任务书，可能包含工作区内容，请按内部资料保护。记录写入失败只记 warning，不影响模型调用。输入框小窗的阶段推断会读取当前会话的最近 `delegation` / `cli_call` 记录（只读）；主版本不包含独立的活动记录查看页面。
 
 每条记录都有 `id`、`kind`、`role`、`transport`、`model`、`status`、`startedAt`、`finishedAt`、`durationMs`、`usage`、`error`、`finishReason` 等字段。状态为 `running`（工作中）、`completed`、`failed`、`cancelled`（取消或中止）或 `interrupted`（插件禁用/进程结束时仍未收到结束事件）。
 
@@ -112,7 +133,7 @@
 
 ## 验证
 
-`backend/test/plugin.test.mjs` 当前覆盖 28 项逻辑：默认工作流结构与 DeepSeek→Kimi 交接、`confirm_requirements` 的阶段与工具权限、需求确认单/阶段跨宿主重载、默认五 Agent 的 CLI/DSH 路由、跨槽位指派、自定义工作流保存与重载、空白会话重绑与已开始会话快照、`GET/POST /workflows` 预览/校验/回滚/删除/重置、状态与初始化接口、文件存储原子读写、禁用恢复等。
+`backend/test/plugin.test.mjs` 当前覆盖 36 项逻辑：默认工作流结构与 DeepSeek→Kimi 交接、`confirm_requirements` 的阶段与工具权限、需求确认单/阶段跨宿主重载、默认五 Agent 的 CLI/DSH 路由、跨槽位指派、自定义工作流保存与重载、空白会话重绑与已开始会话快照、`GET/POST /workflows` 预览/校验/回滚/删除/重置、状态与初始化接口、文件存储原子读写、禁用恢复，以及活动账本的 `model_call` / `delegation` / `cli_call` 记录、token/耗时汇总、`GET /records` 过滤与 `GET /session-status` 的阶段推断和下一步（需求 → 规划 → 并行实施 → 独立审查 → 交付）。
 
 ```powershell
 node backend/test/plugin.test.mjs

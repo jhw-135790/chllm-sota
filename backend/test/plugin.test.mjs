@@ -14,6 +14,7 @@ import {
   DEFAULT_WORKFLOW_ID,
   INITIALIZE_PATH,
   RECORDS_PATH,
+  SESSION_STATUS_PATH,
   STATUS_PATH,
   WORKFLOWS_PATH,
   apply,
@@ -216,6 +217,12 @@ async function createHost(options = {}) {
   async function records(url = RECORDS_PATH, method = 'GET') {
     return request(RECORDS_PATH, method, undefined, url)
   }
+  async function sessionStatus(sessionId) {
+    const query = sessionId === undefined || sessionId === null
+      ? ''
+      : `?sessionId=${encodeURIComponent(sessionId)}`
+    return request(SESSION_STATUS_PATH, 'GET', undefined, SESSION_STATUS_PATH + query)
+  }
   function resolveResult(childId, result) {
     const resolve = pendingResults.get(childId)
     if (!resolve) throw new Error(`no pending result for ${childId}`)
@@ -239,6 +246,7 @@ async function createHost(options = {}) {
     workflows,
     workflowAction,
     records,
+    sessionStatus,
     resolveResult,
     dispose,
     getRoute: (path = STATUS_PATH) => routes.get(path),
@@ -655,7 +663,7 @@ test('status endpoint reports DSH routes, CLI roles, local commands, and install
   assert.equal(statusCode, 200)
   assert.equal(body.ok, true)
   assert.equal(body.plugin, '@local/chllm-sota')
-  assert.equal(body.version, '0.4.0')
+  assert.equal(body.version, '0.5.0')
   assert.equal(body.roles.commander.model, 'kimi-k3.1-pro')
   assert.equal(body.roles.executor.model, 'deepseek-flash')
   assert.equal(body.roles.reviewer.transport, 'cli')
@@ -1487,4 +1495,78 @@ test('GET records endpoint exposes per-model summary and prompts with filtering 
   assert.equal(notFound.statusCode, 404)
   const wrongMethod = await host.records(RECORDS_PATH, 'POST')
   assert.equal(wrongMethod.statusCode, 405)
+})
+
+test('session status endpoint reports current, next and upcoming workflow steps', async () => {
+  const host = await createHost({ deferResults: true })
+
+  const missing = await host.sessionStatus()
+  assert.equal(missing.statusCode, 400)
+  assert.equal(missing.body.error, 'missing-session-id')
+
+  const unknown = await host.sessionStatus('session-not-here')
+  assert.equal(unknown.statusCode, 200)
+  assert.equal(unknown.body.known, false)
+  assert.equal(unknown.body.workflow.id, 'standard')
+  assert.deepEqual(unknown.body.steps, ['requirements', 'plan', 'build', 'review', 'deliver'])
+  assert.equal(unknown.body.step, null)
+  assert.equal(unknown.body.nextStep, 'requirements')
+
+  const baseline = { provider: 'deepseek-account', model: 'deepseek-flash', reasoningEffort: 'high' }
+  const agent = createFakeAgent('session-pulse', baseline)
+  host.agents.push(agent)
+  await host.emit('agent/created', { agent, source: 'startup' })
+
+  let response = await host.sessionStatus('session-pulse')
+  assert.equal(response.statusCode, 200)
+  assert.equal(response.body.known, true)
+  assert.equal(response.body.managed, true)
+  assert.equal(response.body.phase, 'requirements')
+  assert.equal(response.body.step, 'requirements')
+  assert.equal(response.body.nextStep, 'plan')
+  assert.equal(response.body.workflow.id, 'standard')
+
+  await confirmRequirements(agent)
+  response = await host.sessionStatus('session-pulse')
+  assert.equal(response.body.phase, 'manager')
+  assert.equal(response.body.step, 'plan')
+  assert.equal(response.body.nextStep, 'build')
+
+  const delegate = activeTool(agent, 'team_delegate')
+  await delegate.execute(
+    { role: 'executor', description: '实现后端接口', task: '请实现后端接口并运行测试。' },
+    { agent, signal: new AbortController().signal },
+  )
+  response = await host.sessionStatus('session-pulse')
+  assert.equal(response.body.step, 'build')
+  assert.equal(response.body.nextStep, 'review')
+  assert.equal(response.body.running, true)
+  assert.equal(response.body.activity.delegations, 1)
+
+  host.resolveResult('child-1', { output: [{ type: 'text', text: '完成' }], stopReason: 'completed' })
+  await new Promise((resolve) => setImmediate(resolve))
+  response = await host.sessionStatus('session-pulse')
+  assert.equal(response.body.step, 'build')
+  assert.equal(response.body.nextStep, 'review')
+  assert.equal(response.body.running, false)
+
+  const review = host.activity.startRecord({
+    kind: 'cli_call', role: 'reviewer', model: 'k3.2-flash', transport: 'cli',
+    prompt: '请审核实现。', sessionId: 'session-pulse',
+  })
+  response = await host.sessionStatus('session-pulse')
+  assert.equal(response.body.step, 'review')
+  assert.equal(response.body.nextStep, 'deliver')
+  assert.equal(response.body.running, true)
+
+  host.activity.finishRecord(review.id, {
+    status: 'completed',
+    usage: { inputTokens: 100, outputTokens: 20, totalTokens: 120 },
+  })
+  response = await host.sessionStatus('session-pulse')
+  assert.equal(response.body.step, 'review')
+  assert.equal(response.body.nextStep, 'deliver')
+  assert.equal(response.body.running, false)
+  assert.equal(response.body.activity.totalTokens, 120)
+  assert.equal(response.body.activity.calls, 1)
 })

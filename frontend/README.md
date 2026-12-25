@@ -1,6 +1,6 @@
 # 多模型协作插件 `@local/chllm-sota`
 
-这是可直接安装的 DSH 完整插件（0.4.0）。`index.js` 是 Host 后端，`client.js` 是模型娘介绍页与工作流编排工作台，`cordis.patch.yml` 声明插件行。
+这是可直接安装的 DSH 完整插件（0.5.0）。`index.js` 是 Host 后端，`client.js` 是模型娘介绍页、工作流编排工作台与输入框里的协作进度小窗，`cordis.patch.yml` 声明插件行。
 
 ## 默认工作流：标准协作
 
@@ -35,6 +35,24 @@
 
 工作流的完整字段、API 动作、当前限制见 [backend/README.md](../backend/README.md)。
 
+## 输入框里的「多模态协作」小窗
+
+DSH 输入框左下工具行（权限控制之后）新增一个小胶囊「多模态协作 · 已开启」，注册在 `conversation.input.left` 槽位；它的数据来自只读接口 `GET /plugins/chllm-sota/session-status?sessionId=…`。组件自带所需样式（`pulseCss`，随组件挂载，离开页面也生效），不依赖工作流页面先打开。
+
+点击后弹出进度卡（通过宿主的 `useDocumentPortal` 挂到文档体、在输入框上方展开；支持点外关闭、Escape 关闭并把焦点还给入口，关闭按钮也可用）：
+
+- **现在处于**：第 N / M 步、阶段名、阶段说明与负责模型（带模型娘小头像）。在需求阶段显示 DeepSeek V4.1 Flash；规划阶段显示 Kimi K3.1 Pro；并行实施同时显示 DeepSeek 与 MiniMax M4；独立审查显示 Kimi K3.2 Flash；最后一步是验收交付。
+- **下一步**：下一个启用阶段和负责模型；**接下来**：后续还启用的 2–3 个阶段一览。
+- 状态：总指挥 / 原生 worker 的记录在跑时显示“进行中”，否则显示“等待推进”；未接入工作流的会话显示“当前会话尚未接入”，并提示下一条消息后接入；未知会话会展示当前默认工作流首步；接口失败可重试。
+- 数据会在弹窗打开时立刻读取，并在打开期间每 3 秒自动刷新。阶段判定：`phase=requirements` 是需求澄清；`phase=manager` 且还没有本会话的 `delegation` / `cli_call` 记录时为规划管理；之后按最新一条 worker 记录推断到并行实施 / 独立审查 / 视频 / 交付（有任务在跑时优先显示正在进行的阶段）。
+- 弹窗底部「打开工作流选择」通过 `layout.selectPanel('chllm-sota')` 切到工作流编排页；`apply` 注册了 `conversation.input.left` 列表项（id `chllm-sota-pulse`，order 20）。
+
+## 简介、作者的话与配图
+
+- 简介文案更新为新的默认流程：DeepSeek V4.1 Flash 需求澄清 → K3.1 Pro 规划管理 → DeepSeek 后端 / MiniMax M4 前端并行 → K3.2 独立审核；并提示可从「工作流选择」自由编排。
+- 简介头像排里的「工作流选择」不再使用未绑定的图片，而是用与侧栏一致的紫色节点图标圆形头像；Kimi / DeepSeek / MiniMax 三个角色头像保持不变。
+- 简介下方新增「作者的话」卡片：三段原文、`— 周末轩` 署名与 `作者：周末轩，Jhw` 作者行；卡片下方是原始红色海报配图（`assets/author-cover.jpg`，由 `photo/作者的话配图.jpg` 内联，4:3 原比例展示）。图片 alt 文本位于 `author.imageAlt`，中英文都可用。
+
 ## 其他已实现行为
 
 - 角色调用通道：
@@ -43,6 +61,7 @@
   - 一个工作流的 worker 槽可以指派任意内置 Agent；被指派为 worker 的 Agent 沿用它的原生传输方式（DSH 子会话或 CLI）。
 - 子代理只收到总指挥的任务书；DSH 原生 worker 可通过 `send_message` 继续沟通，CLI worker 是一次性进程，返工时重新派发完整任务书。需要千问生图时由总指挥或 DSH worker 调用已安装 `dsh-image-gen` 的 `generate_image`、`generate_images`、`edit_image`，再把产物路径写进 CLI 任务书。
 - 页面“配置检测”读取 `GET /plugins/chllm-sota/status`，显示基础 Agent/模型路由、CLI 和生图/视频工具状态；“重新检测”即时刷新。
+- 模型工作记录：`activity.js` 把 DSH `model_call`、原生 `delegation`、Kimi/MiniMax 的 `cli_call`（状态、token、耗时与任务书原文）写入 `$DSH_HOME/chllm-sota/activity.jsonl`；`GET /plugins/chllm-sota/records` 提供汇总、筛选与单条查询。主版本由输入框进度小窗读取其最近记录，完整记录查看页在测试版分支。
 - 左侧导航底部“初始化”按钮调用 `POST /plugins/chllm-sota/initialize`，检测 Windows 上的 Kimi/MiniMax 桌面客户端与 `kimi` / `mcode` 命令，在弹窗中逐项显示状态；只读，不安装、不读取 API Key。
 - 关闭插件会卸载总指挥提示词、`team_delegate`、三个 CLI 外部子代理 provider、状态/初始化/工作流接口，并恢复被接管会话的模型；只需在 DSH Plugins 页面切换一次。工作流及会话阶段状态保留，重新开启后会继续读取。
 
@@ -60,4 +79,4 @@
 
 - 原始素材在 `photo/`，只读；`scripts/make-assets.ps1` 生成 `assets/`，`scripts/inline-assets.mjs` 将图片内联到 `client.js` 的 ASSETS 块。
 - Host 后端不依赖额外 npm 包，也不需要构建；通过本地目录 `link:` 安装后，DSH HMR 可热重载修改。
-- 后端逻辑测试位于 [backend/test/plugin.test.mjs](../backend/test/plugin.test.mjs)，技术路线和配置说明见 [backend/README.md](../backend/README.md)。当前 `node backend/test/plugin.test.mjs` 覆盖 28 项测试。
+- 后端逻辑测试位于 [backend/test/plugin.test.mjs](../backend/test/plugin.test.mjs)，技术路线和配置说明见 [backend/README.md](../backend/README.md)。当前 `node backend/test/plugin.test.mjs` 覆盖 36 项测试（含活动记录与输入框状态接口）。
