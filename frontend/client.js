@@ -10,6 +10,7 @@ window.__ModuleLoader__.load({
     const WORKFLOWS_URL = "/plugins/chllm-sota/workflows";
     const SESSION_STATUS_URL = "/plugins/chllm-sota/session-status";
     const RECORDS_URL = "/plugins/chllm-sota/records";
+    const CLI_INSTALL_URL = "/plugins/chllm-sota/cli/install";
     let requestedView = null;
     let pendingActivitySession = null;
     const viewRequestListeners = new Set();
@@ -111,6 +112,21 @@ window.__ModuleLoader__.load({
         initCliStillMissingHint: "如果已经安装仍然找不到：请确认新终端里 “{command} --version” 可以运行，把所在目录加入 PATH，或重启 DSH 后再试。",
         initModelRouteDetail: "{providerName} / {modelName}（{provider} / {model}）",
         initModelAlias: "别名匹配",
+        initInstallTitle: "自动配齐 CLI",
+        initInstallHint: "让插件从官方源下载并安装缺失的 CLI 到自己的目录（不修改系统 PATH）。安装后如 CLI 仍要求登录，请在终端按官方提示完成登录。",
+        initInstallForceHint: "两个 CLI 都已就绪；可重新下载修复，不会修改系统 PATH。如 CLI 尚未登录，请在终端按官方提示登录。",
+        initInstallButton: "一键配齐 CLI",
+        initReinstallButton: "重新安装 CLI",
+        initRetryInstallButton: "重试配齐 CLI",
+        initInstallRunningShort: "正在配齐…",
+        initInstallRunning: "正在配齐 CLI…",
+        initInstallDone: "CLI 已配齐",
+        initInstallDoneHint: "Kimi Code CLI 与 MiniMax Code CLI 已安装并加入插件查找路径；如 CLI 尚未登录，请在终端按官方提示登录。",
+        initInstallFailed: "CLI 安装未完成",
+        initInstallLog: "查看安装日志",
+        initInstallStartError: "无法启动 CLI 安装。",
+        initInstallLost: "无法继续读取安装进度，请重新检测后重试。",
+        initInstallPollError: "读取安装进度失败。",
         initRecheck: "重新检测",
         configIssuesTitle: "未就绪原因",
         configSummary: "已就绪",
@@ -197,6 +213,21 @@ window.__ModuleLoader__.load({
         initCliStillMissingHint: "Still missing after installing? Confirm “{command} --version” works in a new terminal, add its folder to PATH, or restart DSH and try again.",
         initModelRouteDetail: "{providerName} / {modelName} ({provider} / {model})",
         initModelAlias: "alias match",
+        initInstallTitle: "Install CLIs automatically",
+        initInstallHint: "Let the plugin download and install the missing CLIs from official sources into its own directory (without modifying system PATH). If a CLI still requires sign-in, finish it in a terminal.",
+        initInstallForceHint: "Both CLIs are ready. Reinstall to repair them; system PATH is left unchanged. If a CLI still requires sign-in, finish it in a terminal.",
+        initInstallButton: "Install missing CLIs",
+        initReinstallButton: "Reinstall CLIs",
+        initRetryInstallButton: "Retry CLI install",
+        initInstallRunningShort: "Installing…",
+        initInstallRunning: "Installing CLIs…",
+        initInstallDone: "CLIs installed",
+        initInstallDoneHint: "Kimi Code CLI and MiniMax Code CLI are installed and added to the plugin lookup paths. If a CLI is not signed in yet, finish sign-in in a terminal.",
+        initInstallFailed: "CLI installation incomplete",
+        initInstallLog: "Show install log",
+        initInstallStartError: "Could not start CLI installation.",
+        initInstallLost: "Lost track of the installation job. Re-check and try again.",
+        initInstallPollError: "Could not read installation progress.",
         initRecheck: "Re-check",
         configIssuesTitle: "Why not ready",
         configSummary: "Ready",
@@ -605,7 +636,24 @@ window.__ModuleLoader__.load({
       "activity.status.completed": "已完成",
       "activity.status.failed": "失败",
       "activity.status.cancelled": "已取消",
-      "activity.status.interrupted": "已中断"
+      "activity.status.interrupted": "已中断",
+      "activity.delete": "删除",
+      "activity.deleteRecordAria": "删除这条 {role} 记录（{model}）",
+      "activity.deleteRunningHint": "运行中的记录不能删除",
+      "activity.deleteRecordTitle": "删除这条协作记录？",
+      "activity.deleteRecordBody": "将永久删除 {kind} · {role} · {model} 这一条记录；关联的其它记录不会连带删除，统计会立即重算。",
+      "activity.deleteHistory": "清空历史记录",
+      "activity.clearHistoryTitle": "清空历史记录？",
+      "activity.clearHistoryBody": "将永久删除 {count} 条非运行中的历史记录，并保留 {running} 条运行中记录；关联的其它记录不会连带处理。",
+      "activity.confirmDelete": "删除",
+      "activity.confirmClear": "清空历史",
+      "activity.cancel": "取消",
+      "activity.deleting": "删除中…",
+      "activity.clearing": "清空中…",
+      "activity.deletedNotice": "已删除该条记录。",
+      "activity.clearedNotice": "已清空 {cleared} 条历史记录，保留 {kept} 条运行中记录。",
+      "activity.deleteError": "删除失败，请重试。",
+      "activity.dismiss": "关闭提示"
     });
     Object.assign(dictionaries.en, {
       "pulse.openActivity": "View activity",
@@ -689,7 +737,24 @@ window.__ModuleLoader__.load({
       "activity.status.completed": "Completed",
       "activity.status.failed": "Failed",
       "activity.status.cancelled": "Cancelled",
-      "activity.status.interrupted": "Interrupted"
+      "activity.status.interrupted": "Interrupted",
+      "activity.delete": "Delete",
+      "activity.deleteRecordAria": "Delete this {role} record ({model})",
+      "activity.deleteRunningHint": "Running records cannot be deleted",
+      "activity.deleteRecordTitle": "Delete this activity record?",
+      "activity.deleteRecordBody": "This permanently deletes the {kind} · {role} · {model} record. Linked records are not removed, and totals recalculate immediately.",
+      "activity.deleteHistory": "Clear history",
+      "activity.clearHistoryTitle": "Clear history?",
+      "activity.clearHistoryBody": "This permanently deletes {count} non-running history records and keeps {running} running records. Linked records are handled separately.",
+      "activity.confirmDelete": "Delete",
+      "activity.confirmClear": "Clear history",
+      "activity.cancel": "Cancel",
+      "activity.deleting": "Deleting…",
+      "activity.clearing": "Clearing…",
+      "activity.deletedNotice": "Record deleted.",
+      "activity.clearedNotice": "Cleared {cleared} history records; kept {kept} running.",
+      "activity.deleteError": "Delete failed. Please try again.",
+      "activity.dismiss": "Dismiss"
     });
 
     // 角色配色与目标模型；配置检测在页面打开后由 Host 的只读状态接口填充。
@@ -774,6 +839,19 @@ window.__ModuleLoader__.load({
         "M12 16V8",
         "M16 16v-8",
         "M20 16v-3"
+      ],
+      pulse: [
+        "M12 4.8a2.2 2.2 0 1 0 0 4.4 2.2 2.2 0 0 0 0-4.4z",
+        "M6.6 15a2.2 2.2 0 1 0 0 4.4 2.2 2.2 0 0 0 0-4.4z",
+        "M17.4 15a2.2 2.2 0 1 0 0 4.4 2.2 2.2 0 0 0 0-4.4z",
+        "M12 9.2v2.6",
+        "M10.3 13.1L8.1 15.4",
+        "M13.7 13.1l2.2 2.3"
+      ],
+      download: [
+        "M12 4v11",
+        "M7 10l5 5 5-5",
+        "M5 20h14"
       ]
     };
 
@@ -1209,6 +1287,18 @@ window.__ModuleLoader__.load({
         border-color: var(--p-accent);
       }
 
+      .chllm-sota-btn.is-primary {
+        color: #fff;
+        background: var(--p-accent);
+        border-color: var(--p-accent);
+      }
+
+      .chllm-sota-btn.is-primary:hover:not(:disabled) {
+        color: #fff;
+        background: color-mix(in srgb, var(--p-accent) 84%, #000);
+        border-color: transparent;
+      }
+
       .chllm-sota-btn:disabled {
         cursor: default;
         opacity: 0.7;
@@ -1600,6 +1690,212 @@ window.__ModuleLoader__.load({
         margin-top: 16px;
       }
 
+      .chllm-sota-init-install-bar {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 10px 14px;
+        margin-top: 10px;
+        padding: 10px 12px;
+        background: color-mix(in srgb, var(--p-accent) 5%, var(--p-bg));
+        border: 1px solid color-mix(in srgb, var(--p-accent) 20%, var(--p-line));
+        border-radius: 12px;
+      }
+
+      .chllm-sota-init-install-bar.is-quiet {
+        background: var(--p-bg);
+        border-color: var(--p-line);
+      }
+
+      .chllm-sota-init-install-copy {
+        flex: 1 1 250px;
+        min-width: 0;
+      }
+
+      .chllm-sota-init-install-copy strong {
+        display: block;
+        color: var(--p-text);
+        font-size: 12px;
+        line-height: 1.5;
+      }
+
+      .chllm-sota-init-install-copy p {
+        margin: 3px 0 0;
+        color: var(--p-muted);
+        font-size: 11px;
+        line-height: 1.65;
+      }
+
+      .chllm-sota-init-install-bar .chllm-sota-btn {
+        flex: none;
+      }
+
+      .chllm-sota-init-install-job {
+        margin-top: 8px;
+        padding: 10px 12px;
+        background: var(--p-bg);
+        border: 1px solid var(--p-line);
+        border-radius: 12px;
+      }
+
+      .chllm-sota-init-install-job.is-running {
+        border-color: color-mix(in srgb, var(--p-accent) 30%, var(--p-line));
+      }
+
+      .chllm-sota-init-install-job.is-failed {
+        background: color-mix(in srgb, #ef4444 4%, var(--p-card));
+        border-color: color-mix(in srgb, #ef4444 28%, var(--p-line));
+      }
+
+      .chllm-sota-init-install-job.is-completed {
+        border-color: color-mix(in srgb, #22c55e 28%, var(--p-line));
+      }
+
+      .chllm-sota-init-install-job-head {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 5px 8px;
+      }
+
+      .chllm-sota-init-install-job-icon {
+        display: inline-flex;
+        flex: none;
+        align-items: center;
+        justify-content: center;
+        color: var(--p-accent);
+      }
+
+      .chllm-sota-init-install-job.is-failed .chllm-sota-init-install-job-icon {
+        color: #b91c1c;
+      }
+
+      .chllm-sota-init-install-job.is-completed .chllm-sota-init-install-job-icon {
+        color: #15803d;
+      }
+
+      .chllm-sota-init-install-job-head strong {
+        color: var(--p-text);
+        font-size: 12px;
+        line-height: 1.5;
+      }
+
+      .chllm-sota-init-install-job-message {
+        flex: 1 1 100%;
+        color: var(--p-muted);
+        font-size: 10.5px;
+        line-height: 1.5;
+        overflow-wrap: anywhere;
+      }
+
+      .chllm-sota-init-install-steps {
+        display: flex;
+        flex-direction: column;
+        gap: 5px;
+        margin-top: 8px;
+      }
+
+      .chllm-sota-init-install-step {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: baseline;
+        gap: 3px 7px;
+        font-size: 11px;
+        line-height: 1.6;
+      }
+
+      .chllm-sota-init-install-step-icon {
+        display: inline-flex;
+        flex: none;
+        align-items: center;
+        justify-content: center;
+        width: 14px;
+        height: 14px;
+        align-self: center;
+        color: var(--p-muted);
+      }
+
+      .chllm-sota-init-install-step.is-completed .chllm-sota-init-install-step-icon {
+        color: #15803d;
+      }
+
+      .chllm-sota-init-install-step.is-failed .chllm-sota-init-install-step-icon {
+        color: #b91c1c;
+      }
+
+      .chllm-sota-init-install-step.is-running .chllm-sota-init-install-step-icon {
+        color: var(--p-accent);
+      }
+
+      .chllm-sota-init-install-step-spinner {
+        width: 10px;
+        height: 10px;
+        border: 2px solid var(--p-line);
+        border-top-color: var(--p-accent);
+        border-radius: 50%;
+        animation: chllm-sota-spin 0.8s linear infinite;
+      }
+
+      .chllm-sota-init-install-step-pending {
+        width: 5px;
+        height: 5px;
+        background: var(--p-line);
+        border-radius: 50%;
+      }
+
+      .chllm-sota-init-install-step-name {
+        color: var(--p-text);
+        font-weight: 600;
+      }
+
+      .chllm-sota-init-install-step-message {
+        flex: 1 1 120px;
+        min-width: 0;
+        color: var(--p-muted);
+        overflow-wrap: anywhere;
+      }
+
+      .chllm-sota-init-install-error {
+        margin: 8px 0 0;
+        color: #b91c1c;
+        font-size: 11px;
+        line-height: 1.6;
+        overflow-wrap: anywhere;
+      }
+
+      .chllm-sota-init-install-log {
+        margin-top: 8px;
+        font-size: 11px;
+      }
+
+      .chllm-sota-init-install-log summary {
+        color: var(--p-muted);
+        cursor: pointer;
+        user-select: none;
+      }
+
+      .chllm-sota-init-install-log summary:focus-visible {
+        outline: 2px solid var(--p-accent);
+        outline-offset: 2px;
+        border-radius: 4px;
+      }
+
+      .chllm-sota-init-install-log pre {
+        max-height: 180px;
+        margin: 6px 0 0;
+        padding: 8px 9px;
+        overflow: auto;
+        color: var(--p-muted);
+        font-family: "Cascadia Code", Consolas, monospace;
+        font-size: 10.5px;
+        line-height: 1.6;
+        white-space: pre-wrap;
+        overflow-wrap: anywhere;
+        background: var(--p-card);
+        border: 1px solid var(--p-line);
+        border-radius: 8px;
+      }
+
       @media (prefers-color-scheme: dark) {
         .chllm-sota-init-row.is-ok .chllm-sota-init-row-value {
           color: #86efac;
@@ -1611,6 +1907,17 @@ window.__ModuleLoader__.load({
 
         .chllm-sota-config-issues {
           background: color-mix(in srgb, #ef4444 8%, var(--p-card));
+        }
+
+        .chllm-sota-init-install-job.is-failed .chllm-sota-init-install-job-icon,
+        .chllm-sota-init-install-step.is-failed .chllm-sota-init-install-step-icon,
+        .chllm-sota-init-install-error {
+          color: #fca5a5;
+        }
+
+        .chllm-sota-init-install-step.is-completed .chllm-sota-init-install-step-icon,
+        .chllm-sota-init-install-job.is-completed .chllm-sota-init-install-job-icon {
+          color: #86efac;
         }
       }
 
@@ -3672,6 +3979,9 @@ window.__ModuleLoader__.load({
       .chllm-activity-btn:focus-visible,
       .chllm-activity-select:focus-visible,
       .chllm-activity-record-head:focus-visible,
+      .chllm-activity-record-delete:focus-visible,
+      .chllm-activity-clear-history:focus-visible,
+      .chllm-activity-notice-close:focus-visible,
       .chllm-activity-filter-clear:focus-visible,
       .chllm-activity-session-clear:focus-visible,
       .chllm-activity-pre:focus-visible {
@@ -3889,6 +4199,39 @@ window.__ModuleLoader__.load({
         white-space: nowrap;
       }
 
+      .chllm-activity-records-meta {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        justify-content: flex-end;
+        gap: 6px 9px;
+        margin-left: auto;
+      }
+
+      .chllm-activity-clear-history {
+        display: inline-flex;
+        align-items: center;
+        gap: 5px;
+        height: 28px;
+        padding: 0 8px;
+        color: #b91c1c;
+        font: inherit;
+        font-size: 10.5px;
+        font-weight: 600;
+        line-height: 1;
+        white-space: nowrap;
+        cursor: pointer;
+        background: transparent;
+        border: 1px solid color-mix(in srgb, #ef4444 30%, var(--p-line));
+        border-radius: 8px;
+        transition: background 0.16s ease, border-color 0.16s ease;
+      }
+
+      .chllm-activity-clear-history:hover {
+        background: color-mix(in srgb, #ef4444 8%, transparent);
+        border-color: color-mix(in srgb, #ef4444 55%, var(--p-line));
+      }
+
       .chllm-activity-filters {
         display: flex;
         flex-wrap: wrap;
@@ -4016,6 +4359,43 @@ window.__ModuleLoader__.load({
 
       .chllm-activity-record-head:hover {
         background: color-mix(in srgb, var(--p-accent) 4%, transparent);
+      }
+
+      .chllm-activity-record-bar {
+        display: flex;
+        align-items: stretch;
+        min-width: 0;
+      }
+
+      .chllm-activity-record-bar .chllm-activity-record-head {
+        flex: 1 1 auto;
+        width: auto;
+      }
+
+      .chllm-activity-record-delete {
+        display: inline-flex;
+        flex: none;
+        align-items: center;
+        justify-content: center;
+        width: 34px;
+        padding: 0;
+        color: var(--p-muted);
+        cursor: pointer;
+        background: transparent;
+        border: 0;
+        border-radius: 0 13px 13px 0;
+        transition: color 0.16s ease, background 0.16s ease;
+      }
+
+      .chllm-activity-record:hover .chllm-activity-record-delete:not(:disabled),
+      .chllm-activity-record-delete:hover:not(:disabled) {
+        color: #b91c1c;
+        background: color-mix(in srgb, #ef4444 8%, transparent);
+      }
+
+      .chllm-activity-record-delete:disabled {
+        cursor: not-allowed;
+        opacity: 0.35;
       }
 
       .chllm-activity-kind {
@@ -4298,6 +4678,155 @@ window.__ModuleLoader__.load({
         animation: chllm-activity-spin 0.8s linear infinite;
       }
 
+      .chllm-activity-spinner.is-small {
+        width: 13px;
+        height: 13px;
+        border-width: 2px;
+      }
+
+      .chllm-activity-btn-danger {
+        color: #fff;
+        background: #dc2626;
+        border-color: #dc2626;
+      }
+
+      .chllm-activity-btn-danger:hover:not(:disabled) {
+        color: #fff;
+        background: #b91c1c;
+        border-color: #b91c1c;
+      }
+
+      .chllm-activity-btn-danger .chllm-activity-spinner {
+        border-color: rgba(255, 255, 255, 0.35);
+        border-top-color: #fff;
+      }
+
+      .chllm-activity-notice {
+        display: flex;
+        align-items: center;
+        gap: 7px;
+        padding: 8px 11px;
+        font-size: 11.5px;
+        line-height: 1.6;
+        border: 1px solid transparent;
+        border-radius: 11px;
+      }
+
+      .chllm-activity-notice > span {
+        flex: 1 1 auto;
+        min-width: 0;
+      }
+
+      .chllm-activity-notice.is-success {
+        color: #166534;
+        background: color-mix(in srgb, #22c55e 10%, transparent);
+        border-color: color-mix(in srgb, #22c55e 26%, transparent);
+      }
+
+      .chllm-activity-notice.is-error {
+        color: #b91c1c;
+        background: color-mix(in srgb, #ef4444 9%, transparent);
+        border-color: color-mix(in srgb, #ef4444 26%, transparent);
+      }
+
+      .chllm-activity-notice-close {
+        display: inline-flex;
+        flex: none;
+        align-items: center;
+        justify-content: center;
+        width: 22px;
+        height: 22px;
+        padding: 0;
+        color: inherit;
+        cursor: pointer;
+        background: transparent;
+        border: 0;
+        border-radius: 50%;
+      }
+
+      .chllm-activity-notice-close:hover {
+        background: color-mix(in srgb, currentColor 12%, transparent);
+      }
+
+      .chllm-activity-confirm-overlay {
+        position: fixed;
+        inset: 0;
+        z-index: 1600;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        padding: 24px;
+        background: rgba(15, 20, 35, 0.5);
+        backdrop-filter: blur(2px);
+      }
+
+      .chllm-activity-confirm-card {
+        width: min(430px, 100%);
+        max-height: 100%;
+        overflow: auto;
+        padding: 22px;
+        color: var(--p-text);
+        background: var(--p-card);
+        border: 1px solid var(--p-line);
+        border-radius: 20px;
+        box-shadow: 0 28px 90px rgba(15, 20, 35, 0.35);
+        outline: none;
+      }
+
+      .chllm-activity-confirm-icon {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        width: 38px;
+        height: 38px;
+        color: #b91c1c;
+        background: color-mix(in srgb, #ef4444 11%, transparent);
+        border-radius: 12px;
+      }
+
+      .chllm-activity-confirm-card h3 {
+        margin: 12px 0 0;
+        font-size: 17px;
+        font-weight: 800;
+        line-height: 1.4;
+      }
+
+      .chllm-activity-confirm-card > p {
+        margin: 7px 0 0;
+        color: var(--p-muted);
+        font-size: 12px;
+        line-height: 1.75;
+        overflow-wrap: anywhere;
+      }
+
+      .chllm-activity-confirm-error {
+        display: flex;
+        align-items: flex-start;
+        gap: 6px;
+        margin-top: 10px;
+        padding: 7px 9px;
+        color: #b91c1c;
+        font-size: 11px;
+        line-height: 1.6;
+        overflow-wrap: anywhere;
+        background: color-mix(in srgb, #ef4444 9%, transparent);
+        border: 1px solid color-mix(in srgb, #ef4444 25%, transparent);
+        border-radius: 9px;
+      }
+
+      .chllm-activity-confirm-error svg {
+        flex: none;
+        margin-top: 2px;
+      }
+
+      .chllm-activity-confirm-actions {
+        display: flex;
+        flex-wrap: wrap;
+        justify-content: flex-end;
+        gap: 8px;
+        margin-top: 18px;
+      }
+
       .chllm-activity-demo-banner,
       .chllm-activity-error-strip {
         display: flex;
@@ -4393,6 +4922,14 @@ window.__ModuleLoader__.load({
         .chllm-activity-select {
           max-width: 132px;
         }
+
+        .chllm-activity-confirm-overlay {
+          padding: 14px;
+        }
+
+        .chllm-activity-confirm-card {
+          padding: 18px;
+        }
       }
 
       @media (prefers-color-scheme: dark) {
@@ -4409,6 +4946,18 @@ window.__ModuleLoader__.load({
         .chllm-activity-error-block .chllm-activity-pre { color: #fca5a5; }
         .chllm-activity-demo-banner { color: #fde68a; }
         .chllm-activity-error-strip { color: #fca5a5; }
+        .chllm-activity-clear-history { color: #fca5a5; }
+        .chllm-activity-record:hover .chllm-activity-record-delete:not(:disabled),
+        .chllm-activity-record-delete:hover:not(:disabled) {
+          color: #fca5a5;
+        }
+        .chllm-activity-notice.is-success { color: #86efac; }
+        .chllm-activity-notice.is-error { color: #fca5a5; }
+        .chllm-activity-confirm-icon {
+          color: #fca5a5;
+          background: color-mix(in srgb, #ef4444 15%, transparent);
+        }
+        .chllm-activity-confirm-error { color: #fca5a5; }
         .chllm-activity-role-chip,
         .chllm-activity-session-chip,
         .chllm-activity-btn.is-active,
@@ -4483,12 +5032,19 @@ window.__ModuleLoader__.load({
         flex: none;
         align-items: center;
         justify-content: center;
-        width: 20px;
-        height: 20px;
-        color: #fff;
-        background: linear-gradient(135deg, #6366f1, #8b5cf6);
-        border-radius: 50%;
-        box-shadow: 0 3px 8px -2px rgba(99, 102, 241, 0.5);
+        width: 18px;
+        height: 18px;
+        color: currentColor;
+        background: transparent;
+        border-radius: 0;
+        box-shadow: none;
+        opacity: 0.78;
+        transition: opacity 0.16s ease;
+      }
+
+      .chllm-pulse-trigger:hover .chllm-pulse-glyph,
+      .chllm-pulse-trigger.is-open .chllm-pulse-glyph {
+        opacity: 1;
       }
 
       .chllm-pulse-label {
@@ -4574,10 +5130,11 @@ window.__ModuleLoader__.load({
         justify-content: center;
         width: 30px;
         height: 30px;
-        color: #fff;
-        background: linear-gradient(135deg, #6366f1, #8b5cf6);
+        color: var(--dsw-alias-label-primary, #202430);
+        background: color-mix(in srgb, var(--dsw-alias-label-secondary, #6b7280) 10%, transparent);
+        border: 1px solid var(--dsw-alias-border-l1, #e2e4ee);
         border-radius: 10px;
-        box-shadow: 0 8px 17px -9px rgba(99, 102, 241, 0.8);
+        box-shadow: none;
       }
 
       .chllm-pulse-head-copy {
@@ -5477,6 +6034,69 @@ window.__ModuleLoader__.load({
       const missing = allRows.some((row) => row.status !== "is-ok");
       const missingCli = cliRows.filter((row) => !row.available && row.guide);
       const missingCliCommands = cliRows.filter((row) => !row.available).map((row) => row.id === "kimi" ? "kimi" : "mcode");
+      const [installJob, setInstallJob] = React.useState(null);
+      const [installError, setInstallError] = React.useState(null);
+      const installBusy = Boolean(installJob && installJob.status === "running");
+      const installJobId = installJob ? installJob.id : "";
+      const installJobStatus = installJob ? installJob.status : "";
+      const onRetryRef = React.useRef(onRetry);
+
+      React.useEffect(() => {
+        onRetryRef.current = onRetry;
+      }, [onRetry]);
+
+      React.useEffect(() => {
+        if (!installJobId || installJobStatus !== "running") return undefined;
+        let cancelled = false;
+        let timer = null;
+        let failures = 0;
+        const tick = async () => {
+          try {
+            const response = await fetch(CLI_INSTALL_URL + "?id=" + encodeURIComponent(installJobId), {
+              method: "GET",
+              credentials: "same-origin",
+              cache: "no-store"
+            });
+            let data = null;
+            try { data = await response.json(); } catch (_error) { data = null; }
+            if (cancelled) return;
+            if (!response.ok || !data || data.ok !== true || !data.job) {
+              throw new Error(data && data.message ? data.message : "HTTP " + response.status);
+            }
+            failures = 0;
+            setInstallJob(
+              data.job.status === "completed"
+                ? { ...data.job, message: tx("initInstallDoneHint") }
+                : data.job
+            );
+            setInstallError(null);
+            if (data.job.status === "running") {
+              timer = setTimeout(tick, 650);
+            } else if (data.job.status === "completed") {
+              onRetryRef.current?.();
+            }
+          } catch (caught) {
+            if (cancelled) return;
+            failures += 1;
+            if (failures >= 3) {
+              const message = caught && caught.message ? caught.message : tx("initInstallPollError");
+              setInstallError(message);
+              setInstallJob((current) =>
+                current && current.id === installJobId
+                  ? { ...current, status: "failed", message: tx("initInstallLost"), error: message }
+                  : current
+              );
+            } else {
+              timer = setTimeout(tick, 1400);
+            }
+          }
+        };
+        timer = setTimeout(tick, 350);
+        return () => {
+          cancelled = true;
+          if (timer) clearTimeout(timer);
+        };
+      }, [installJobId, installJobStatus]);
 
       function renderRow(row, keyPrefix) {
         return h(
@@ -5501,6 +6121,153 @@ window.__ModuleLoader__.load({
           h("h3", { className: "chllm-sota-init-section-title" }, title),
           hint ? h("p", { className: "chllm-sota-init-section-hint" }, hint) : null,
           h("div", { className: "chllm-sota-init-rows" }, rows.map((row) => renderRow(row, key)))
+        );
+      }
+
+      async function startCliInstall(force) {
+        if (installBusy || loading) return;
+        setInstallError(null);
+        try {
+          const response = await fetch(CLI_INSTALL_URL, {
+            method: "POST",
+            credentials: "same-origin",
+            cache: "no-store",
+            headers: { "content-type": "application/json" },
+            body: JSON.stringify(force ? { force: true } : {})
+          });
+          let data = null;
+          try { data = await response.json(); } catch (_error) { data = null; }
+          if (data && data.job) {
+            setInstallJob(data.job);
+            if (!response.ok && response.status !== 409) {
+              throw new Error(data.message ? data.message : "HTTP " + response.status);
+            }
+            return;
+          }
+          if (!response.ok || !data || data.ok !== true) {
+            throw new Error(data && data.message ? data.message : "HTTP " + response.status);
+          }
+        } catch (caught) {
+          setInstallError(caught && caught.message ? caught.message : tx("initInstallStartError"));
+        }
+      }
+
+      function renderInstallJob() {
+        if (!installJob) return null;
+        const status = installJob.status || "running";
+        const steps = Array.isArray(installJob.steps) ? installJob.steps : [];
+        const logs = steps
+          .map((step) => {
+            const body = String(step.logTail || "").trim();
+            return body ? `[${step.name || step.id}]\n${body}` : "";
+          })
+          .filter(Boolean)
+          .join("\n\n");
+        return h(
+          "div",
+          {
+            className: "chllm-sota-init-install-job is-" + status,
+            role: "status",
+            "aria-live": "polite",
+            "aria-busy": status === "running" || undefined
+          },
+          h(
+            "div",
+            { className: "chllm-sota-init-install-job-head" },
+            h(
+              "span",
+              { className: "chllm-sota-init-install-job-icon", "aria-hidden": true },
+              status === "running"
+                ? h("span", { className: "chllm-sota-btn-icon is-spinning" }, h(Icon, { d: ICONS.refresh, size: 15 }))
+                : h(Icon, { d: status === "failed" ? ICONS.warn : ICONS.check, size: 15 })
+            ),
+            h(
+              "strong",
+              null,
+              status === "running"
+                ? tx("initInstallRunning")
+                : status === "failed"
+                  ? tx("initInstallFailed")
+                  : tx("initInstallDone")
+            ),
+            installJob.message ? h("span", { className: "chllm-sota-init-install-job-message" }, installJob.message) : null
+          ),
+          h(
+            "div",
+            { className: "chllm-sota-init-install-steps" },
+            steps.map((step) =>
+              h(
+                "div",
+                { key: step.id, className: "chllm-sota-init-install-step is-" + step.status },
+                h(
+                  "span",
+                  { className: "chllm-sota-init-install-step-icon", "aria-hidden": true },
+                  step.status === "completed"
+                    ? h(Icon, { d: ICONS.check, size: 12 })
+                    : step.status === "failed"
+                      ? h(Icon, { d: ICONS.warn, size: 12 })
+                      : step.status === "running"
+                        ? h("span", { className: "chllm-sota-init-install-step-spinner" })
+                        : h("span", { className: "chllm-sota-init-install-step-pending" })
+                ),
+                h("span", { className: "chllm-sota-init-install-step-name" }, step.name || step.id),
+                h("span", { className: "chllm-sota-init-install-step-message" }, step.error || step.message || "")
+              )
+            )
+          ),
+          installJob.error ? h("p", { className: "chllm-sota-init-install-error", role: "alert" }, installJob.error) : null,
+          logs
+            ? h(
+                "details",
+                { className: "chllm-sota-init-install-log" },
+                h("summary", null, tx("initInstallLog")),
+                h("pre", null, logs)
+              )
+            : null
+        );
+      }
+
+      function renderInstallBar() {
+        const allReady = missingCli.length === 0;
+        const retrying = !allReady && installJob && installJob.status === "failed";
+        const label = installBusy
+          ? "initInstallRunningShort"
+          : allReady
+            ? "initReinstallButton"
+            : retrying
+              ? "initRetryInstallButton"
+              : "initInstallButton";
+        return h(
+          React.Fragment,
+          null,
+          h(
+            "div",
+            { className: "chllm-sota-init-install-bar" + (allReady ? " is-quiet" : "") },
+            h(
+              "div",
+              { className: "chllm-sota-init-install-copy" },
+              h("strong", null, tx("initInstallTitle")),
+              h("p", null, allReady ? tx("initInstallForceHint") : tx("initInstallHint"))
+            ),
+            h(
+              "button",
+              {
+                type: "button",
+                className: "chllm-sota-btn" + (allReady ? "" : " is-primary"),
+                onClick: () => startCliInstall(allReady),
+                disabled: installBusy || loading
+              },
+              h(
+                "span",
+                { className: "chllm-sota-btn-icon" + (installBusy ? " is-spinning" : ""), "aria-hidden": true },
+                h(Icon, { d: installBusy ? ICONS.refresh : ICONS.download, size: 14 })
+              ),
+              tx(label)
+            )
+          ),
+          installError
+            ? h("p", { className: "chllm-sota-init-install-error", role: "alert" }, installError)
+            : null
         );
       }
 
@@ -5580,6 +6347,8 @@ window.__ModuleLoader__.load({
                 })
               )
             : null,
+          renderInstallBar(),
+          renderInstallJob(),
           renderSection("models", tx("initSectionModels"), modelRows, modelRows.length ? tx("initModelSectionHint") : null),
           note ? h("p", { className: "chllm-sota-init-note" }, note) : null,
           h("p", { className: "chllm-sota-init-note" }, tx(missing ? "initMissingNote" : "initReadyNote"))
@@ -7687,7 +8456,7 @@ window.__ModuleLoader__.load({
             h(
               "header",
               { className: "chllm-pulse-head" },
-              h("span", { className: "chllm-pulse-head-icon", "aria-hidden": true }, h(Icon, { d: ICONS.spark, size: 15 })),
+            h("span", { className: "chllm-pulse-head-icon", "aria-hidden": true }, h(Icon, { d: ICONS.pulse, size: 15 })),
               h(
                 "div",
                 { className: "chllm-pulse-head-copy" },
@@ -7767,7 +8536,7 @@ window.__ModuleLoader__.load({
             title: tx("pulse.hint"),
             onClick: togglePopover
           },
-          h("span", { className: "chllm-pulse-glyph", "aria-hidden": true }, h(Icon, { d: ICONS.spark, size: 14 })),
+          h("span", { className: "chllm-pulse-glyph", "aria-hidden": true }, h(Icon, { d: ICONS.pulse, size: 15 })),
           h("span", { className: "chllm-pulse-label" }, tx("pulse.label")),
           h(
             "span",
@@ -7977,6 +8746,10 @@ window.__ModuleLoader__.load({
       const [expandedId, setExpandedId] = React.useState("");
       const [demoMode, setDemoMode] = React.useState(false);
       const [refreshTick, setRefreshTick] = React.useState(0);
+      const [confirmAction, setConfirmAction] = React.useState(null);
+      const [mutating, setMutating] = React.useState(false);
+      const [mutationError, setMutationError] = React.useState(null);
+      const [notice, setNotice] = React.useState(null);
       const mountedRef = React.useRef(true);
       const requestSeqRef = React.useRef(0);
 
@@ -7991,6 +8764,24 @@ window.__ModuleLoader__.load({
       React.useEffect(() => {
         pendingActivitySession = null;
       }, []);
+
+      React.useEffect(() => {
+        if (!notice) return undefined;
+        const timer = setTimeout(() => setNotice(null), 5000);
+        return () => clearTimeout(timer);
+      }, [notice]);
+
+      React.useEffect(() => {
+        if (!confirmAction) return undefined;
+        const onKeyDown = (event) => {
+          if (event.key === "Escape" && !mutating) {
+            setConfirmAction(null);
+            setMutationError(null);
+          }
+        };
+        document.addEventListener("keydown", onKeyDown);
+        return () => document.removeEventListener("keydown", onKeyDown);
+      }, [confirmAction, mutating]);
 
       React.useEffect(() => {
         if (demoMode) {
@@ -8061,6 +8852,10 @@ window.__ModuleLoader__.load({
         1,
         ...byModel.map((row) => (row && row.usage && Number.isFinite(row.usage.totalTokens) ? row.usage.totalTokens : 0))
       );
+      const runningCount = totals ? Number(totals.running) || 0 : 0;
+      const historyCount = totals
+        ? ["completed", "failed", "cancelled", "interrupted"].reduce((sum, key) => sum + (Number(totals[key]) || 0), 0)
+        : 0;
 
       function clearFilters() {
         setKindFilter("");
@@ -8086,6 +8881,67 @@ window.__ModuleLoader__.load({
       function shortenSession(value) {
         if (!value) return "";
         return value.length > 30 ? value.slice(0, 12) + "…" + value.slice(-10) : value;
+      }
+
+      function openDeleteRecord(record) {
+        if (demoMode || !record || record.status === "running") return;
+        setMutationError(null);
+        setConfirmAction({ kind: "record", record });
+      }
+
+      function openClearHistory() {
+        if (demoMode || historyCount <= 0) return;
+        setMutationError(null);
+        setConfirmAction({ kind: "history", count: historyCount, running: runningCount });
+      }
+
+      function closeConfirm() {
+        if (mutating) return;
+        setConfirmAction(null);
+        setMutationError(null);
+      }
+
+      async function confirmMutation() {
+        if (!confirmAction || mutating) return;
+        const action = confirmAction;
+        setMutating(true);
+        setMutationError(null);
+        try {
+          let response;
+          if (action.kind === "record") {
+            response = await fetch(RECORDS_URL + "?id=" + encodeURIComponent(action.record.id), {
+              method: "DELETE",
+              credentials: "same-origin",
+              cache: "no-store"
+            });
+          } else {
+            response = await fetch(RECORDS_URL, {
+              method: "POST",
+              credentials: "same-origin",
+              cache: "no-store",
+              headers: { "content-type": "application/json" },
+              body: JSON.stringify({ action: "clear-history" })
+            });
+          }
+          let data = null;
+          try { data = await response.json(); } catch (_error) { data = null; }
+          if (!response.ok || !data || data.ok !== true) {
+            throw new Error(data && data.message ? data.message : "HTTP " + response.status);
+          }
+          setConfirmAction(null);
+          setExpandedId("");
+          setNotice({
+            kind: "success",
+            text: action.kind === "record"
+              ? translate("activity.deletedNotice")
+              : wfFormat(translate("activity.clearedNotice"), { cleared: data.cleared || 0, kept: data.kept || 0 })
+          });
+          setRefreshTick((value) => value + 1);
+        } catch (caught) {
+          setMutationError(caught && caught.message ? caught.message : translate("activity.deleteError"));
+        } finally {
+          setMutating(false);
+        }
       }
 
       function renderSelect(label, value, onChange, options) {
@@ -8241,33 +9097,61 @@ window.__ModuleLoader__.load({
           "article",
           { key: record.id, className: "chllm-activity-record " + statusClass + (isOpen ? " is-open" : "") },
           h(
-            "button",
-            {
-              type: "button",
-              className: "chllm-activity-record-head",
-              "aria-expanded": isOpen ? "true" : "false",
-              onClick: () => setExpandedId(isOpen ? "" : record.id)
-            },
-            h("span", { className: "chllm-activity-kind " + kindClass }, activityKindLabel(record.kind, translate)),
-            h("span", { className: "chllm-activity-record-role" }, activityRoleLabel(record.role, translate)),
-            h("strong", { className: "chllm-activity-record-model" }, record.model || "—"),
+            "div",
+            { className: "chllm-activity-record-bar" },
             h(
-              "span",
-              { className: "chllm-activity-status " + statusClass },
-              h("span", { className: "chllm-activity-status-dot", "aria-hidden": true }),
-              activityStatusLabel(record.status, translate)
+              "button",
+              {
+                type: "button",
+                className: "chllm-activity-record-head",
+                "aria-expanded": isOpen ? "true" : "false",
+                onClick: () => setExpandedId(isOpen ? "" : record.id)
+              },
+              h("span", { className: "chllm-activity-kind " + kindClass }, activityKindLabel(record.kind, translate)),
+              h("span", { className: "chllm-activity-record-role" }, activityRoleLabel(record.role, translate)),
+              h("strong", { className: "chllm-activity-record-model" }, record.model || "—"),
+              h(
+                "span",
+                { className: "chllm-activity-status " + statusClass },
+                h("span", { className: "chllm-activity-status-dot", "aria-hidden": true }),
+                activityStatusLabel(record.status, translate)
+              ),
+              record.durationMs !== null && record.durationMs !== undefined
+                ? h("span", { className: "chllm-activity-record-duration" }, activityFormatDuration(record.durationMs))
+                : null,
+              tokenCount !== null
+                ? h("span", { className: "chllm-activity-record-tokens" }, activityFormatNumber(tokenCount, english) + " tokens")
+                : null,
+              h(
+                "span",
+                { className: "chllm-activity-record-chevron" + (isOpen ? " is-open" : ""), "aria-hidden": true },
+                h(Icon, { d: ICONS.chevron, size: 14 })
+              )
             ),
-            record.durationMs !== null && record.durationMs !== undefined
-              ? h("span", { className: "chllm-activity-record-duration" }, activityFormatDuration(record.durationMs))
-              : null,
-            tokenCount !== null
-              ? h("span", { className: "chllm-activity-record-tokens" }, activityFormatNumber(tokenCount, english) + " tokens")
-              : null,
-            h(
-              "span",
-              { className: "chllm-activity-record-chevron" + (isOpen ? " is-open" : ""), "aria-hidden": true },
-              h(Icon, { d: ICONS.chevron, size: 14 })
-            )
+            !demoMode
+              ? h(
+                  "button",
+                  {
+                    type: "button",
+                    className: "chllm-activity-record-delete",
+                    disabled: record.status === "running",
+                    title: record.status === "running"
+                      ? translate("activity.deleteRunningHint")
+                      : translate("activity.delete"),
+                    "aria-label": record.status === "running"
+                      ? translate("activity.deleteRunningHint")
+                      : wfFormat(translate("activity.deleteRecordAria"), {
+                          role: activityRoleLabel(record.role, translate),
+                          model: record.model || "—"
+                        }),
+                    onClick: (event) => {
+                      event.stopPropagation();
+                      openDeleteRecord(record);
+                    }
+                  },
+                  h(Icon, { d: ICONS.trash, size: 14 })
+                )
+              : null
           ),
           !isOpen && promptText
             ? h("p", { className: "chllm-activity-record-excerpt" }, promptExcerpt + (promptText.length > 170 ? "…" : ""))
@@ -8342,9 +9226,21 @@ window.__ModuleLoader__.load({
               h("p", { className: "chllm-activity-section-hint" }, translate("activity.recordsHint"))
             ),
             h(
-              "span",
-              { className: "chllm-activity-records-count" },
-              wfFormat(translate("activity.recordCount"), { shown: records.length, total: totalRecords })
+              "div",
+              { className: "chllm-activity-records-meta" },
+              h(
+                "span",
+                { className: "chllm-activity-records-count" },
+                wfFormat(translate("activity.recordCount"), { shown: records.length, total: totalRecords })
+              ),
+              !demoMode && historyCount > 0
+                ? h(
+                    "button",
+                    { type: "button", className: "chllm-activity-clear-history", onClick: openClearHistory },
+                    h(Icon, { d: ICONS.trash, size: 13 }),
+                    translate("activity.deleteHistory")
+                  )
+                : null
             )
           ),
           h(
@@ -8415,6 +9311,112 @@ window.__ModuleLoader__.load({
                     : null
                 )
               )
+        );
+      }
+
+      function renderNotice() {
+        if (!notice) return null;
+        const isError = notice.kind === "error";
+        return h(
+          "div",
+          {
+            className: "chllm-activity-notice " + (isError ? "is-error" : "is-success"),
+            role: isError ? "alert" : "status"
+          },
+          h(Icon, { d: isError ? ICONS.warn : ICONS.check, size: 14 }),
+          h("span", null, notice.text),
+          h(
+            "button",
+            {
+              type: "button",
+              className: "chllm-activity-notice-close",
+              "aria-label": translate("activity.dismiss"),
+              onClick: () => setNotice(null)
+            },
+            h(Icon, { d: ICONS.close, size: 12 })
+          )
+        );
+      }
+
+      function renderConfirmDialog() {
+        if (!confirmAction) return null;
+        const isHistory = confirmAction.kind === "history";
+        const record = confirmAction.record || null;
+        const title = isHistory ? translate("activity.clearHistoryTitle") : translate("activity.deleteRecordTitle");
+        const body = isHistory
+          ? wfFormat(translate("activity.clearHistoryBody"), {
+              count: confirmAction.count,
+              running: confirmAction.running
+            })
+          : wfFormat(translate("activity.deleteRecordBody"), {
+              kind: activityKindLabel(record.kind, translate),
+              role: activityRoleLabel(record.role, translate),
+              model: record.model || "—"
+            });
+        return h(
+          "div",
+          {
+            className: "chllm-activity-confirm-overlay",
+            onClick: closeConfirm
+          },
+          h(
+            "div",
+            {
+              className: "chllm-activity-confirm-card",
+              role: "alertdialog",
+              "aria-modal": "true",
+              "aria-labelledby": "chllm-activity-confirm-title",
+              "aria-describedby": "chllm-activity-confirm-body",
+              onClick: (event) => event.stopPropagation()
+            },
+            h(
+              "span",
+              { className: "chllm-activity-confirm-icon", "aria-hidden": true },
+              h(Icon, { d: isHistory ? ICONS.activity : ICONS.trash, size: 18 })
+            ),
+            h("h3", { id: "chllm-activity-confirm-title" }, title),
+            h("p", { id: "chllm-activity-confirm-body" }, body),
+            mutationError
+              ? h(
+                  "div",
+                  { className: "chllm-activity-confirm-error", role: "alert" },
+                  h(Icon, { d: ICONS.warn, size: 13 }),
+                  h("span", null, mutationError)
+                )
+              : null,
+            h(
+              "div",
+              { className: "chllm-activity-confirm-actions" },
+              h(
+                "button",
+                {
+                  type: "button",
+                  className: "chllm-activity-btn",
+                  onClick: closeConfirm,
+                  disabled: mutating,
+                  autoFocus: true
+                },
+                translate("activity.cancel")
+              ),
+              h(
+                "button",
+                {
+                  type: "button",
+                  className: "chllm-activity-btn chllm-activity-btn-danger",
+                  onClick: confirmMutation,
+                  disabled: mutating
+                },
+                mutating
+                  ? h("span", { className: "chllm-activity-spinner is-small", "aria-hidden": true })
+                  : h(Icon, { d: ICONS.trash, size: 13 }),
+                translate(
+                  mutating
+                    ? (isHistory ? "activity.clearing" : "activity.deleting")
+                    : (isHistory ? "activity.confirmClear" : "activity.confirmDelete")
+                )
+              )
+            )
+          )
         );
       }
 
@@ -8508,6 +9510,7 @@ window.__ModuleLoader__.load({
                 h("button", { type: "button", className: "chllm-activity-filter-clear", onClick: refresh }, translate("activity.retry"))
               )
             : null,
+          renderNotice(),
           renderStats(),
           renderByModel(),
           renderRecords(),
@@ -8537,7 +9540,8 @@ window.__ModuleLoader__.load({
         "div",
         { className: "chllm-activity", "aria-busy": loading && !data ? "true" : undefined },
         hero,
-        content
+        content,
+        renderConfirmDialog()
       );
     }
     function Page({ t, startNewSession }) {

@@ -24,8 +24,9 @@ export const INITIALIZE_PATH = '/plugins/chllm-sota/initialize'
 export const WORKFLOWS_PATH = '/plugins/chllm-sota/workflows'
 export const RECORDS_PATH = '/plugins/chllm-sota/records'
 export const SESSION_STATUS_PATH = '/plugins/chllm-sota/session-status'
+export const CLI_INSTALL_PATH = '/plugins/chllm-sota/cli/install'
 export const PLUGIN_NAME = '@local/chllm-sota'
-export const PLUGIN_VERSION = '0.5.1'
+export const PLUGIN_VERSION = '0.6.0'
 export const inject = ['llm', 'tools', 'subagents', 'agents']
 
 const DELEGATE_TOOL = 'team_delegate'
@@ -348,6 +349,11 @@ export function commonCliDirectories({
       dirs.push(join(...segments))
     }
   }
+  const managedCli = defaultManagedCliHome(env)
+  add(managedCli, 'kimi', 'bin')
+  add(managedCli, 'kimi')
+  add(managedCli, 'minimax')
+  add(managedCli, 'minimax', 'bin')
   const home = nonEmptyString(env.USERPROFILE) || nonEmptyString(env.HOME) || homedir()
   const appData = nonEmptyString(env.APPDATA)
   const localAppData = nonEmptyString(env.LOCALAPPDATA)
@@ -2470,6 +2476,264 @@ export function defaultActivityPath(env = process.env) {
   return join(home, 'chllm-sota', 'activity.jsonl')
 }
 
+/** Plugin-managed CLI installation root (kept outside system PATH). */
+export function defaultManagedCliHome(env = process.env) {
+  const home = nonEmptyString(env.DSH_HOME)
+    || join(nonEmptyString(env.USERPROFILE) || nonEmptyString(env.HOME) || homedir(), '.dsh')
+  return join(home, 'plugin-data', 'chllm-sota', 'cli')
+}
+
+export const MANAGED_CLI_TOOLS = Object.freeze(['kimi', 'minimax'])
+const CLI_INSTALL_URLS = Object.freeze({
+  kimi: 'https://code.kimi.com/kimi-code/install.ps1',
+  minimax: 'https://filecdn.minimax.chat/public/install.ps1',
+})
+const CLI_NPM_MIRROR = 'https://registry.npmmirror.com'
+const CLI_INSTALL_TIMEOUT_MS = 15 * 60 * 1000
+
+async function registryReachable(url, timeoutMs = 2500) {
+  if (typeof fetch !== 'function' || typeof AbortSignal === 'undefined' || typeof AbortSignal.timeout !== 'function') {
+    return true
+  }
+  try {
+    const response = await fetch(url, { method: 'HEAD', redirect: 'follow', signal: AbortSignal.timeout(timeoutMs) })
+    return response.status >= 200 && response.status < 500
+  } catch {
+    return false
+  }
+}
+
+function stripTerminalControls(text) {
+  return String(text || '').replace(/\u001b\[[0-?]*[ -/]*[@-~]/g, '')
+}
+
+function environmentWithPrependedPath(env, directories) {
+  const key = Object.keys(env).find((name) => name.toLowerCase() === 'path') || 'Path'
+  const current = env[key] || ''
+  return { ...env, [key]: [...directories, current].filter(Boolean).join(';') }
+}
+
+function windowsPowerShellPath(env) {
+  const root = nonEmptyString(env.SystemRoot) || nonEmptyString(env.WINDIR) || 'C:\\Windows'
+  return join(root, 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe')
+}
+
+function runPowerShellInstaller({
+  url,
+  env,
+  onLine,
+  spawnImpl = spawn,
+  timeoutMs = CLI_INSTALL_TIMEOUT_MS,
+}) {
+  return new Promise((resolve) => {
+    const command = [
+      "$ErrorActionPreference='Stop'",
+      "$ProgressPreference='SilentlyContinue'",
+      'try { [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12 } catch {}',
+      `$r = Invoke-WebRequest -UseBasicParsing -Uri '${url}' -TimeoutSec 120`,
+      '$t = if ($r.Content -is [byte[]]) { [Text.Encoding]::UTF8.GetString($r.Content) } else { [string]$r.Content }',
+      'Invoke-Expression $t',
+    ].join('; ')
+    let child
+    try {
+      child = spawnImpl(
+        windowsPowerShellPath(env),
+        ['-NoLogo', '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-Command', command],
+        {
+          env,
+          cwd: nonEmptyString(env.USERPROFILE) || process.cwd(),
+          stdio: ['ignore', 'pipe', 'pipe'],
+          windowsHide: true,
+        },
+      )
+    } catch (error) {
+      resolve({ ok: false, code: null, error: readableError(error), log: '' })
+      return
+    }
+    let log = ''
+    let stderrText = ''
+    const buffers = { stdout: '', stderr: '' }
+    let settled = false
+    function flush(stream) {
+      let index
+      while ((index = buffers[stream].indexOf('\n')) >= 0) {
+        const line = buffers[stream].slice(0, index).replace(/\r$/, '').trim()
+        buffers[stream] = buffers[stream].slice(index + 1)
+        if (line) {
+          if (stream === 'stderr') stderrText += `${line}\n`
+          try { onLine?.(line, stream === 'stderr') } catch {}
+        }
+      }
+    }
+    function feed(chunk, stream) {
+      const text = stripTerminalControls(String(chunk))
+      log = (log + text).slice(-16000)
+      buffers[stream] += text
+      flush(stream)
+    }
+    child.stdout?.on('data', (chunk) => feed(chunk, 'stdout'))
+    child.stderr?.on('data', (chunk) => feed(chunk, 'stderr'))
+    const timer = setTimeout(() => {
+      if (settled) return
+      try { execFile('taskkill', ['/pid', String(child.pid), '/t', '/f'], { windowsHide: true }, () => {}) } catch {}
+      try { child.kill() } catch {}
+      settled = true
+      resolve({ ok: false, code: null, error: `安装超时（${Math.round(timeoutMs / 1000)} 秒）。`, log })
+    }, timeoutMs)
+    timer.unref?.()
+    child.on('error', (error) => {
+      if (settled) return
+      settled = true
+      clearTimeout(timer)
+      resolve({ ok: false, code: null, error: readableError(error), log })
+    })
+    child.on('close', (code) => {
+      if (settled) return
+      settled = true
+      clearTimeout(timer)
+      for (const stream of ['stdout', 'stderr']) {
+        const tail = buffers[stream].trim()
+        if (tail) {
+          if (stream === 'stderr') stderrText += `${tail}\n`
+          try { onLine?.(tail, stream === 'stderr') } catch {}
+        }
+      }
+      if (code === 0) {
+        resolve({ ok: true, code: 0, error: null, log })
+        return
+      }
+      const lines = stderrText.split(/\r?\n/).map((line) => line.trim()).filter(Boolean)
+      const detail = lines.at(-1) || (code === null ? '安装进程被终止。' : `安装进程退出码 ${code}。`)
+      resolve({ ok: false, code, error: detail.slice(0, 500), log })
+    })
+  })
+}
+
+/**
+ * Install the official CLIs into the plugin-managed directory. Nothing is
+ * written to the system PATH: official installers are started with their
+ * no-modify-path switch and the plugin's own resolver searches this directory.
+ * If the official npm registry is unreachable, MiniMax retries through a
+ * public mirror before reporting failure.
+ */
+export async function installManagedCliTools({
+  tools = MANAGED_CLI_TOOLS,
+  root = defaultManagedCliHome(),
+  env = process.env,
+  platform = process.platform,
+  onEvent = () => {},
+  spawnImpl = spawn,
+  exists = existsSync,
+} = {}) {
+  const targets = [...new Set(Array.isArray(tools) ? tools : [])].filter((tool) => MANAGED_CLI_TOOLS.includes(tool))
+  const results = {}
+  if (platform !== 'win32') {
+    return { ok: false, error: 'CLI 自动安装目前只支持 Windows。', results }
+  }
+  const pathDirs = [
+    join(root, 'kimi', 'bin'),
+    join(root, 'kimi'),
+    join(root, 'minimax'),
+    join(root, 'minimax', 'bin'),
+  ]
+  const emit = (event) => {
+    try { onEvent(event) } catch {}
+  }
+  for (const tool of targets) {
+    const guide = CLI_GUIDES[tool]
+    const installDir = join(root, tool === 'kimi' ? 'kimi' : 'minimax')
+    const baseEnv = {
+      ...env,
+      ...(tool === 'kimi'
+        ? { KIMI_INSTALL_DIR: installDir, KIMI_NO_MODIFY_PATH: '1' }
+        : { MCODE_INSTALL_DIR: installDir, MCODE_NO_MODIFY_PATH: '1' }),
+      NO_COLOR: '1',
+    }
+    const baseRunEnv = environmentWithPrependedPath(baseEnv, pathDirs)
+    const mirror = nonEmptyString(env.CHLLM_NPM_MIRROR) || CLI_NPM_MIRROR
+    const attempts = []
+    if (tool === 'minimax' && !nonEmptyString(env.MCODE_NPM_REGISTRY)) {
+      const mirrorEnv = { ...baseRunEnv, MCODE_NPM_REGISTRY: mirror }
+      const officialReachable = await registryReachable('https://registry.npmjs.org/@minimax-ai%2fcode')
+      if (officialReachable) {
+        attempts.push({ env: baseRunEnv, label: 'official' })
+        attempts.push({ env: mirrorEnv, label: 'mirror', retryMessage: '官方 npm 源不可用，正在切换镜像重试…' })
+      } else {
+        attempts.push({ env: mirrorEnv, label: 'mirror' })
+        attempts.push({ env: baseRunEnv, label: 'official', retryMessage: '镜像源不可用，正在切换官方 npm 源重试…' })
+      }
+    } else {
+      attempts.push({ env: baseRunEnv, label: 'official' })
+    }
+    emit({ type: 'tool-start', tool, message: `正在安装 ${guide.name}…` })
+    let outcome = { ok: false, error: '安装失败。', log: '' }
+    try {
+      for (let index = 0; index < attempts.length; index += 1) {
+        const attempt = attempts[index]
+        if (index > 0) {
+          emit({ type: 'tool-retry', tool, message: attempt.retryMessage || '正在重试…' })
+        }
+        const logTail = (line) => {
+          const text = String(line || '').trim()
+          if (!text) return
+          emit({ type: 'tool-progress', tool, message: text.slice(0, 280), line: text.slice(0, 1200) })
+        }
+        const run = await runPowerShellInstaller({
+          url: CLI_INSTALL_URLS[tool],
+          env: attempt.env,
+          onLine: logTail,
+          spawnImpl,
+        })
+        if (run.ok) {
+          const executable = findExecutable(guide.command, {
+            platform,
+            env: attempt.env,
+            exists,
+            extraDirs: pathDirs,
+          })
+          if (executable) {
+            outcome = { ok: true, path: executable, log: run.log || '' }
+            break
+          }
+          outcome = {
+            ok: false,
+            error: `安装脚本已结束，但仍未找到 ${guide.command} 命令。`,
+            log: run.log || '',
+          }
+          break
+        }
+        outcome = { ok: false, error: run.error || '安装失败。', log: run.log || '' }
+        const next = attempts[index + 1]
+        if (!next) break
+        const retryable = /ENOTFOUND|ECONNRESET|ETIMEDOUT|EAI_AGAIN|ENETUNREACH|fetch failed|registry\.npmjs\.org/i
+          .test(`${run.error || ''}\n${run.log || ''}`)
+        if (!retryable) break
+      }
+    } catch (error) {
+      outcome = { ok: false, error: readableError(error), log: outcome.log || '' }
+    }
+    results[tool] = outcome
+    if (outcome.ok) {
+      emit({
+        type: 'tool-complete',
+        tool,
+        path: outcome.path,
+        message: `${guide.name} 已安装`,
+        logTail: String(outcome.log || '').slice(-6000),
+      })
+    } else {
+      emit({
+        type: 'tool-failed',
+        tool,
+        error: outcome.error,
+        message: `${guide.name} 安装失败`,
+        logTail: String(outcome.log || '').slice(-8000),
+      })
+    }
+  }
+  return { ok: targets.length > 0 && targets.every((tool) => results[tool] && results[tool].ok), results }
+}
+
 /**
  * DSH host entry. Called once when the bundle is enabled in the Plugins page
  * and disposed when it is disabled; all runtime effects are owned by ctx.
@@ -2551,6 +2815,101 @@ export async function apply(ctx, rawConfig = {}, options = {}) {
   } catch (error) {
     // The host can still load; a status read or the next prompt retries.
     console.warn('chllm-sota: initial model catalog read failed:', readableError(error))
+  }
+
+  const installCliTools = typeof options.installCliTools === 'function'
+    ? options.installCliTools
+    : installManagedCliTools
+  const cliInstallRoot = nonEmptyString(options.cliInstallRoot) || defaultManagedCliHome()
+  const cliInstallJobs = new Map()
+  let activeCliInstallJob = null
+
+  function applyCliInstallEvent(job, event) {
+    if (!event || typeof event !== 'object') return
+    const step = job.steps.find((item) => item.id === event.tool)
+    if (!step) return
+    if (event.type === 'tool-start') {
+      step.status = 'running'
+      step.message = event.message || '正在安装…'
+      job.message = step.message
+    } else if (event.type === 'tool-retry') {
+      step.status = 'running'
+      step.message = event.message || '正在重试…'
+      job.message = step.message
+    } else if (event.type === 'tool-progress') {
+      step.status = 'running'
+      if (event.message) step.message = event.message
+      if (event.line) step.logTail = `${step.logTail || ''}${event.line}\n`.slice(-6000)
+      if (step.message) job.message = step.message
+    } else if (event.type === 'tool-complete') {
+      step.status = 'completed'
+      step.message = event.message || '已安装'
+      step.path = event.path || null
+      step.error = null
+      if (event.logTail) step.logTail = String(event.logTail).slice(-6000)
+      job.message = step.message
+    } else if (event.type === 'tool-failed') {
+      step.status = 'failed'
+      step.message = event.message || '安装失败'
+      step.error = event.error || step.message
+      if (event.logTail) step.logTail = String(event.logTail).slice(-8000)
+      job.message = step.message
+    }
+  }
+
+  function startCliInstallJob(tools) {
+    const job = {
+      id: `cli-install-${randomUUID()}`,
+      status: 'running',
+      startedAt: new Date().toISOString(),
+      finishedAt: null,
+      message: '准备安装 CLI…',
+      error: null,
+      steps: tools.map((tool) => ({
+        id: tool,
+        name: CLI_GUIDES[tool] ? CLI_GUIDES[tool].name : tool,
+        status: 'pending',
+        message: '等待安装',
+        path: null,
+        error: null,
+        logTail: '',
+      })),
+    }
+    cliInstallJobs.set(job.id, job)
+    activeCliInstallJob = job
+    for (const [id, old] of cliInstallJobs) {
+      if (cliInstallJobs.size <= 8) break
+      if (old.status !== 'running') cliInstallJobs.delete(id)
+    }
+    void (async () => {
+      try {
+        const result = await installCliTools({
+          tools,
+          root: cliInstallRoot,
+          env: options.cliEnv || process.env,
+          platform: process.platform,
+          onEvent: (event) => applyCliInstallEvent(job, event),
+        })
+        if (result && result.ok) {
+          job.status = 'completed'
+          job.message = 'CLI 已配齐，正在重新检测…'
+        } else {
+          job.status = 'failed'
+          const firstError = tools.map((tool) => result && result.results && result.results[tool] && result.results[tool].error).find(Boolean)
+          job.error = (result && result.error) || firstError || '部分 CLI 安装失败，请查看日志后重试。'
+          job.message = 'CLI 安装未完成'
+        }
+      } catch (error) {
+        job.status = 'failed'
+        job.error = readableError(error)
+        job.message = 'CLI 安装失败'
+      } finally {
+        try { await state.refresh() } catch {}
+        job.finishedAt = new Date().toISOString()
+        if (activeCliInstallJob === job) activeCliInstallJob = null
+      }
+    })()
+    return job
   }
 
   let persistChain = Promise.resolve()
@@ -3268,15 +3627,91 @@ export async function apply(ctx, rawConfig = {}, options = {}) {
       kind: 'exact',
       path: RECORDS_PATH,
       handler: (req, res) => {
-        if (req.method !== 'GET') {
-          writeJson(res, 405, { ok: false, error: 'method-not-allowed' })
-          return undefined
-        }
         let url
         try {
           url = new URL(req.url || '/', 'http://dsh.local')
         } catch {
           writeJson(res, 400, { ok: false, error: 'invalid-url' })
+          return undefined
+        }
+        if (req.method === 'DELETE') {
+          const id = url.searchParams.get('id')
+          if (!id) {
+            writeJson(res, 400, { ok: false, error: 'missing-record-id', message: '缺少要删除的记录 id。' })
+            return undefined
+          }
+          try {
+            const result = activity.deleteRecord(id)
+            if (!result.ok) {
+              if (result.reason === 'running') {
+                writeJson(res, 409, {
+                  ok: false,
+                  plugin: PLUGIN_NAME,
+                  error: 'record-running',
+                  message: '运行中的记录不能删除，请等待该任务结束。',
+                })
+                return undefined
+              }
+              writeJson(res, 404, { ok: false, plugin: PLUGIN_NAME, error: 'record-not-found' })
+              return undefined
+            }
+            writeJson(res, 200, {
+              ok: true,
+              plugin: PLUGIN_NAME,
+              version: PLUGIN_VERSION,
+              deleted: true,
+              id,
+              summary: activity.summary(),
+              totalRecords: activity.records.size,
+            })
+          } catch (error) {
+            log('warn', 'activity record delete failed:', readableError(error))
+            writeJson(res, 500, {
+              ok: false,
+              plugin: PLUGIN_NAME,
+              error: 'record-delete-failed',
+              message: readableError(error),
+            })
+          }
+          return undefined
+        }
+        if (req.method === 'POST') {
+          return (async () => {
+            let body
+            try {
+              body = await readJsonRequestBody(req)
+            } catch (error) {
+              writeJson(res, 400, { ok: false, error: 'invalid-request', message: readableError(error) })
+              return
+            }
+            if (!body || body.action !== 'clear-history') {
+              writeJson(res, 400, { ok: false, error: 'unknown-action', message: '未知的记录操作。' })
+              return
+            }
+            try {
+              const result = activity.clearHistory()
+              writeJson(res, 200, {
+                ok: true,
+                plugin: PLUGIN_NAME,
+                version: PLUGIN_VERSION,
+                cleared: result.cleared,
+                kept: result.kept,
+                summary: activity.summary(),
+                totalRecords: activity.records.size,
+              })
+            } catch (error) {
+              log('warn', 'activity history clear failed:', readableError(error))
+              writeJson(res, 500, {
+                ok: false,
+                plugin: PLUGIN_NAME,
+                error: 'record-clear-failed',
+                message: readableError(error),
+              })
+            }
+          })()
+        }
+        if (req.method !== 'GET') {
+          writeJson(res, 405, { ok: false, error: 'method-not-allowed' })
           return undefined
         }
         const id = url.searchParams.get('id')
@@ -3399,5 +3834,93 @@ export async function apply(ctx, rawConfig = {}, options = {}) {
         })()
       },
     }), 'chllm-sota: initialize route')
+
+    webCtx.effect(() => webCtx.webServer.register({
+      kind: 'exact',
+      path: CLI_INSTALL_PATH,
+      handler: (req, res) => {
+        let url
+        try {
+          url = new URL(req.url || '/', 'http://dsh.local')
+        } catch {
+          writeJson(res, 400, { ok: false, error: 'invalid-url' })
+          return undefined
+        }
+        if (req.method === 'GET') {
+          const id = url.searchParams.get('id')
+          if (!id) {
+            writeJson(res, 400, { ok: false, error: 'missing-job-id', message: '缺少 CLI 安装任务 id。' })
+            return undefined
+          }
+          const job = cliInstallJobs.get(id)
+          if (!job) {
+            writeJson(res, 404, { ok: false, plugin: PLUGIN_NAME, error: 'install-job-not-found' })
+            return undefined
+          }
+          writeJson(res, 200, {
+            ok: true,
+            plugin: PLUGIN_NAME,
+            version: PLUGIN_VERSION,
+            job: JSON.parse(JSON.stringify(job)),
+          })
+          return undefined
+        }
+        if (req.method !== 'POST') {
+          writeJson(res, 405, { ok: false, error: 'method-not-allowed' })
+          return undefined
+        }
+        return (async () => {
+          let body
+          try {
+            body = await readJsonRequestBody(req)
+          } catch (error) {
+            writeJson(res, 400, { ok: false, error: 'invalid-request', message: readableError(error) })
+            return
+          }
+          if (process.platform !== 'win32') {
+            writeJson(res, 400, { ok: false, error: 'unsupported-platform', message: 'CLI 自动安装目前只支持 Windows。' })
+            return
+          }
+          if (activeCliInstallJob) {
+            writeJson(res, 409, {
+              ok: false,
+              plugin: PLUGIN_NAME,
+              error: 'install-in-progress',
+              message: '已有 CLI 安装任务正在进行。',
+              job: JSON.parse(JSON.stringify(activeCliInstallJob)),
+            })
+            return
+          }
+          let tools
+          if (body && body.tools !== undefined) {
+            if (!Array.isArray(body.tools) || !body.tools.length || body.tools.some((tool) => !MANAGED_CLI_TOOLS.includes(tool))) {
+              writeJson(res, 400, { ok: false, error: 'invalid-tools', message: 'tools 必须是 kimi / minimax 组成的非空数组。' })
+              return
+            }
+            tools = [...new Set(body.tools)]
+          } else {
+            let cli = state.cli || {}
+            try { cli = await detectCli() } catch {}
+            const missing = MANAGED_CLI_TOOLS.filter((tool) => !(cli && cli[tool] && cli[tool].available))
+            tools = body && body.force === true ? [...MANAGED_CLI_TOOLS] : missing
+            if (!tools.length) {
+              writeJson(res, 400, {
+                ok: false,
+                error: 'cli-already-ready',
+                message: 'Kimi Code CLI 与 MiniMax Code CLI 已经可用；如需重装请带 force:true。',
+              })
+              return
+            }
+          }
+          const job = startCliInstallJob(tools)
+          writeJson(res, 202, {
+            ok: true,
+            plugin: PLUGIN_NAME,
+            version: PLUGIN_VERSION,
+            job: JSON.parse(JSON.stringify(job)),
+          })
+        })()
+      },
+    }), 'chllm-sota: CLI install route')
   })
 }

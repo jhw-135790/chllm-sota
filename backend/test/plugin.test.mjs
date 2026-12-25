@@ -10,6 +10,7 @@ import { PassThrough, Readable } from 'node:stream'
 import { ActivityLog, addUsage, normalizeUsage } from '../../frontend/activity.js'
 import {
   BUILTIN_WORKFLOWS,
+  CLI_INSTALL_PATH,
   DEFAULT_ROLES,
   DEFAULT_WORKFLOW_ID,
   INITIALIZE_PATH,
@@ -214,8 +215,14 @@ async function createHost(options = {}) {
   async function workflowAction(action) {
     return request(WORKFLOWS_PATH, 'POST', action)
   }
-  async function records(url = RECORDS_PATH, method = 'GET') {
-    return request(RECORDS_PATH, method, undefined, url)
+  async function records(url = RECORDS_PATH, method = 'GET', payload) {
+    return request(RECORDS_PATH, method, payload, url)
+  }
+  async function cliInstallStart(payload = {}) {
+    return request(CLI_INSTALL_PATH, 'POST', payload)
+  }
+  async function cliInstallJob(id) {
+    return request(CLI_INSTALL_PATH, 'GET', undefined, `${CLI_INSTALL_PATH}?id=${encodeURIComponent(id)}`)
   }
   async function sessionStatus(sessionId) {
     const query = sessionId === undefined || sessionId === null
@@ -246,6 +253,8 @@ async function createHost(options = {}) {
     workflows,
     workflowAction,
     records,
+    cliInstallStart,
+    cliInstallJob,
     sessionStatus,
     resolveResult,
     dispose,
@@ -722,7 +731,7 @@ test('status endpoint reports DSH routes, CLI roles, local commands, and install
   assert.equal(statusCode, 200)
   assert.equal(body.ok, true)
   assert.equal(body.plugin, '@local/chllm-sota')
-  assert.equal(body.version, '0.5.1')
+  assert.equal(body.version, '0.6.0')
   assert.equal(body.roles.commander.model, 'kimi-k3.1-pro')
   assert.equal(body.roles.executor.model, 'deepseek-flash')
   assert.equal(body.roles.reviewer.transport, 'cli')
@@ -775,6 +784,7 @@ test('initialize endpoint reports local desktop clients and CLI commands', async
   assert.match(body.guides.minimax.npm, /@minimax-ai\/code/)
   assert.ok(Array.isArray(body.diagnostics.cliSearchDirs))
   assert.ok(body.diagnostics.cliSearchDirs.some((dir) => /[\\/]\.kimi-code[\\/]bin$/.test(dir)))
+  assert.ok(body.diagnostics.cliSearchDirs.some((dir) => /[\\/]plugin-data[\\/]chllm-sota[\\/]cli[\\/]kimi[\\/]bin$/.test(dir)))
   assert.equal(calls, 1)
   assert.match(body.updatedAt, /^\d{4}-\d{2}-\d{2}T/)
   assert.equal(host.getRoute(INITIALIZE_PATH).path, INITIALIZE_PATH)
@@ -1562,8 +1572,156 @@ test('GET records endpoint exposes per-model summary and prompts with filtering 
   assert.equal(single.body.record.id, r.id)
   const notFound = await host.records(`${RECORDS_PATH}?id=no-such-record`)
   assert.equal(notFound.statusCode, 404)
-  const wrongMethod = await host.records(RECORDS_PATH, 'POST')
+  const wrongMethod = await host.records(RECORDS_PATH, 'PUT')
   assert.equal(wrongMethod.statusCode, 405)
+  const unknownPost = await host.records(RECORDS_PATH, 'POST', { action: 'nope' })
+  assert.equal(unknownPost.statusCode, 400)
+  assert.equal(unknownPost.body.error, 'unknown-action')
+})
+
+test('records DELETE removes one record and clear-history keeps running work across JSONL rewrite', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'chllm-records-delete-'))
+  const file = join(dir, 'activity.jsonl')
+  try {
+    const activity = new ActivityLog({ path: file })
+    const finished = activity.startRecord({
+      kind: 'model_call', role: 'commander', model: 'kimi-k3.1-pro', provider: 'moonshotai-cn',
+    })
+    activity.finishRecord(finished.id, {
+      status: 'completed', usage: { inputTokens: 10, outputTokens: 2, totalTokens: 12 },
+    })
+    const failed = activity.startRecord({
+      kind: 'cli_call', role: 'reviewer', model: 'k3.2-flash', transport: 'cli', prompt: '请审核。',
+    })
+    activity.finishRecord(failed.id, { status: 'failed', error: 'boom' })
+    const running = activity.startRecord({
+      kind: 'delegation', role: 'executor', transport: 'dsh', model: 'deepseek-flash',
+    })
+    const host = await createHost({ activity })
+
+    const missingId = await host.records(RECORDS_PATH, 'DELETE')
+    assert.equal(missingId.statusCode, 400)
+    assert.equal(missingId.body.error, 'missing-record-id')
+    const notFound = await host.records(`${RECORDS_PATH}?id=no-such-record`, 'DELETE')
+    assert.equal(notFound.statusCode, 404)
+    const runningDenied = await host.records(`${RECORDS_PATH}?id=${encodeURIComponent(running.id)}`, 'DELETE')
+    assert.equal(runningDenied.statusCode, 409)
+    assert.equal(runningDenied.body.error, 'record-running')
+    assert.ok(activity.get(running.id))
+
+    const removed = await host.records(`${RECORDS_PATH}?id=${encodeURIComponent(finished.id)}`, 'DELETE')
+    assert.equal(removed.statusCode, 200)
+    assert.equal(removed.body.deleted, true)
+    assert.equal(removed.body.totalRecords, 2)
+    assert.equal(removed.body.summary.totals.modelCalls, 1)
+    assert.equal(removed.body.summary.byModel.some((row) => row.model === 'kimi-k3.1-pro'), false)
+    assert.equal(activity.get(finished.id), null)
+    const gone = await host.records(`${RECORDS_PATH}?id=${encodeURIComponent(finished.id)}`)
+    assert.equal(gone.statusCode, 404)
+
+    const cleared = await host.records(RECORDS_PATH, 'POST', { action: 'clear-history' })
+    assert.equal(cleared.statusCode, 200)
+    assert.equal(cleared.body.cleared, 1)
+    assert.equal(cleared.body.kept, 1)
+    assert.equal(cleared.body.totalRecords, 1)
+    assert.equal(cleared.body.summary.totals.modelCalls, 0)
+    assert.equal(cleared.body.summary.totals.delegations, 1)
+    assert.equal(cleared.body.summary.totals.running, 1)
+    assert.equal(activity.get(failed.id), null)
+    assert.ok(activity.get(running.id))
+
+    // A fresh reader must see only the kept record: every old snapshot of the
+    // deleted ids was removed by the atomic JSONL rewrite, not just hidden.
+    const reread = new ActivityLog({ path: file })
+    assert.equal(reread.records.size, 1)
+    assert.ok(reread.get(running.id))
+    assert.equal(reread.get(finished.id), null)
+    assert.equal(reread.get(failed.id), null)
+
+    const wrongMethod = await host.records(RECORDS_PATH, 'PUT')
+    assert.equal(wrongMethod.statusCode, 405)
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test('CLI install job reports staged progress and respects ready/missing target selection', async () => {
+  const calls = []
+  const fakeInstaller = async ({ tools, root, onEvent }) => {
+    calls.push({ tools, root })
+    for (const tool of tools) {
+      onEvent({ type: 'tool-start', tool, message: `安装 ${tool}` })
+      onEvent({ type: 'tool-progress', tool, message: '下载中 50%', line: '下载中 50%' })
+    }
+    for (const tool of tools) {
+      onEvent({ type: 'tool-complete', tool, path: `C:\\Managed\\cli\\${tool}`, message: '已安装', logTail: 'done' })
+    }
+    return {
+      ok: true,
+      results: Object.fromEntries(tools.map((tool) => [tool, { ok: true, path: `C:\\Managed\\cli\\${tool}` }])),
+    }
+  }
+  async function waitJob(host, id) {
+    for (let attempt = 0; attempt < 100; attempt += 1) {
+      const response = await host.cliInstallJob(id)
+      if (response.body.job && response.body.job.status !== 'running') return response
+      await new Promise((resolve) => setTimeout(resolve, 5))
+    }
+    throw new Error('CLI install job did not finish')
+  }
+
+  const missingHost = await createHost({
+    detectCliAgents: () => CLI_MISSING,
+    cliInstallRoot: 'C:\\Managed\\cli',
+    installCliTools: fakeInstaller,
+  })
+  const started = await missingHost.cliInstallStart({})
+  assert.equal(started.statusCode, 202)
+  assert.deepEqual(started.body.job.steps.map((step) => step.id), ['kimi', 'minimax'])
+  const finished = await waitJob(missingHost, started.body.job.id)
+  assert.equal(finished.statusCode, 200)
+  assert.equal(finished.body.job.status, 'completed')
+  assert.deepEqual(finished.body.job.steps.map((step) => step.status), ['completed', 'completed'])
+  assert.equal(finished.body.job.steps[0].path, 'C:\\Managed\\cli\\kimi')
+  assert.match(finished.body.job.steps[0].logTail, /下载中 50%|done/)
+  assert.deepEqual(calls[0], { tools: ['kimi', 'minimax'], root: 'C:\\Managed\\cli' })
+
+  const unknownTool = await missingHost.cliInstallStart({ tools: ['nope'] })
+  assert.equal(unknownTool.statusCode, 400)
+  assert.equal(unknownTool.body.error, 'invalid-tools')
+  const missingJob = await missingHost.cliInstallJob('cli-install-missing')
+  assert.equal(missingJob.statusCode, 404)
+
+  const readyHost = await createHost({
+    cliInstallRoot: 'C:\\Managed\\cli',
+    installCliTools: fakeInstaller,
+  })
+  const alreadyReady = await readyHost.cliInstallStart({})
+  assert.equal(alreadyReady.statusCode, 400)
+  assert.equal(alreadyReady.body.error, 'cli-already-ready')
+  const forced = await readyHost.cliInstallStart({ force: true })
+  assert.equal(forced.statusCode, 202)
+  assert.deepEqual(forced.body.job.steps.map((step) => step.id), ['kimi', 'minimax'])
+  const forcedFinished = await waitJob(readyHost, forced.body.job.id)
+  assert.equal(forcedFinished.body.job.status, 'completed')
+  assert.deepEqual(calls.at(-1), { tools: ['kimi', 'minimax'], root: 'C:\\Managed\\cli' })
+
+  const failingHost = await createHost({
+    detectCliAgents: () => CLI_MISSING,
+    installCliTools: async ({ tools, onEvent }) => {
+      onEvent({ type: 'tool-start', tool: tools[0], message: '安装失败测试' })
+      onEvent({ type: 'tool-failed', tool: tools[0], error: '模拟失败', message: 'Kimi Code CLI 安装失败', logTail: 'boom log' })
+      return { ok: false, results: { [tools[0]]: { ok: false, error: '模拟失败' } } }
+    },
+  })
+  const failing = await failingHost.cliInstallStart({ tools: ['kimi'] })
+  assert.equal(failing.statusCode, 202)
+  const failedJob = await waitJob(failingHost, failing.body.job.id)
+  assert.equal(failedJob.body.job.status, 'failed')
+  assert.equal(failedJob.body.job.steps[0].status, 'failed')
+  assert.equal(failedJob.body.job.steps[0].error, '模拟失败')
+  assert.equal(failedJob.body.job.error, '模拟失败')
+  assert.match(failedJob.body.job.steps[0].logTail, /boom log/)
 })
 
 test('session status endpoint reports current, next and upcoming workflow steps', async () => {

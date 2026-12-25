@@ -1,8 +1,10 @@
 # 多模型协作插件：后端技术路线与使用说明
 
-实现状态：**已实现（0.5.1）**。完整 DSH 插件位于 [frontend](../frontend/README.md)，Host 后端在 [frontend/index.js](../frontend/index.js)，前端页面在 [frontend/client.js](../frontend/client.js)。
+实现状态：**已实现（0.6.0）**。完整 DSH 插件位于 [frontend](../frontend/README.md)，Host 后端在 [frontend/index.js](../frontend/index.js)，前端页面在 [frontend/client.js](../frontend/client.js)。
 
 > 0.5.1：`test/activity-ledger` 的「协作记录」已合入 main；同时修复模型别名匹配误判与 CLI 发现范围过窄，并让初始化接口返回分层诊断。
+>
+> 0.6.0：协作记录支持单条删除与清空历史（运行中保护、JSONL 原子重写、汇总重算）；输入框多模态协作图标改为单色线性节点图标；初始化弹窗支持插件托管一键安装 Kimi Code CLI / MiniMax Code CLI，链接入查找路径且不改系统 PATH。
 
 ## 默认工作流：标准协作
 
@@ -66,7 +68,7 @@
   - `preview`：`{ action: "preview", workflow }` 只校验并返回 `readiness` 与 `prompts`（`requirements` / `manager` 两份原始系统提示词），不保存。
   - 错误统一为 `{ ok: false, error, message }`；未知动作 `400 unknown-action`，未知 id `404 workflow-not-found`，存储失败 `500 workflow-save-failed`。
 - `GET /plugins/chllm-sota/status` 额外返回 `workflow: { id, name, builtin }`；`roles.*` 在可用的 DSH 角色上带 `matchedBy` / `matchedSpecModel`，`cli.*` 带 `source`（见下文）。
-- `POST /plugins/chllm-sota/initialize` 仍是只读检测（不安装、不读取 API Key），现在还会刷新并返回 `roles`、`guides`、`diagnostics.cliSearchDirs`（见下文）。
+- `POST /plugins/chllm-sota/initialize` 的检测仍是只读（不读取 API Key），返回 `roles`、`guides`、`diagnostics.cliSearchDirs`（见下文）；自动安装由单独的 `POST /plugins/chllm-sota/cli/install` 显式触发。
 
 持久化文件默认位于 `$DSH_HOME/plugin-data/chllm-sota/workflows-<profile>.json`（未设置 `DSH_HOME` 时退回 `~/.dsh`；profile 来自 `DSH_PROFILE`，默认 `default`）。文件包含 `activeWorkflowId`、`customWorkflows`、每个会话的 `workflow` 快照、阶段（`requirements` / `manager`）、需求确认单摘要与 `hasUserInput` 标记；采用临时文件 + 原子重命名的串行写入。它不包含聊天正文、命令输出或任何密钥。测试与嵌入式使用可通过 `apply(ctx, config, { workflowStore })` 注入存储；传 `workflowStore: false` 可仅使用内存状态。
 
@@ -94,7 +96,7 @@
 
 客户端在 `conversation.input.left` 注册 `chllm-sota-pulse`（order 20），小窗展开所需的样式随组件自身挂载（`pulseCss`）；「打开工作流选择」通过 `layout.selectPanel('chllm-sota')` 切到主页面，并用 `requestedView` 让 Page 在挂载时选中「工作流选择」。`conversation.input.left` 位于权限/计划控件的 `.modes` 之后，因此实际顺序是「权限 → 计划（若常显）→ 多模态协作小窗」；没有更靠近权限控件的独立 slot。
 
-## 环境检测、CLI 发现与模型别名匹配（0.5.1）
+## 环境检测、CLI 发现、模型别名匹配与自动安装（0.5.1 → 0.6.0）
 
 `POST /plugins/chllm-sota/initialize` 的响应新增：
 
@@ -113,20 +115,27 @@
 
 ### CLI 发现
 
-`findExecutable(command, { platform, env, exists, extraDirs })` 保持原来的 PATH + PATHEXT 语义，同时默认追加 `commonCliDirectories()`：Windows 上包括 `%APPDATA%\npm`、`%LOCALAPPDATA%\pnpm`、Yarn、WinGet Links、`%USERPROFILE%\.kimi-code\bin`、`%USERPROFILE%\.kimi-code`、`%USERPROFILE%\.minimax-code\bin`、`%USERPROFILE%\.minimax-code`、`.bun\bin`、`.local\bin`、`.volta\bin`、scoop / chocolatey，以及 `NPM_CONFIG_PREFIX`、`PNPM_HOME`、`BUN_INSTALL`、`VOLTA_HOME`、`KIMI_INSTALL_DIR`、`MCODE_INSTALL_DIR` 指到的目录；非 Windows 则包含 `~/.local/bin` 与官方安装目录。`detectCliAgents()` 返回每项的 `source: "path" | "common" | "explicit" | null`；`createCliSubagentProvider` 的默认命令查找也走同一逻辑，所以安装 CLI 后无需重启 DSH。
+`findExecutable(command, { platform, env, exists, extraDirs })` 保持原来的 PATH + PATHEXT 语义，同时默认追加 `commonCliDirectories()`：优先包含插件托管目录 `$DSH_HOME/plugin-data/chllm-sota/cli/kimi/bin`、`.../cli/kimi`、`.../cli/minimax`、`.../cli/minimax/bin`；Windows 上还包括 `%APPDATA%\npm`、`%LOCALAPPDATA%\pnpm`、Yarn、WinGet Links、`%USERPROFILE%\.kimi-code\bin`、`%USERPROFILE%\.kimi-code`、`%USERPROFILE%\.minimax-code\bin`、`%USERPROFILE%\.minimax-code`、`.bun\bin`、`.local\bin`、`.volta\bin`、scoop / chocolatey，以及 `NPM_CONFIG_PREFIX`、`PNPM_HOME`、`BUN_INSTALL`、`VOLTA_HOME`、`KIMI_INSTALL_DIR`、`MCODE_INSTALL_DIR` 指到的目录；非 Windows 则包含 `~/.local/bin` 与官方安装目录。`detectCliAgents()` 返回每项的 `source: "path" | "common" | "explicit" | null`；`createCliSubagentProvider` 的默认命令查找也走同一逻辑，所以安装 CLI 后无需重启 DSH。
 
-初始化**不安装任何东西、不修改 PATH、不读取凭据**。桌面客户端与 CLI 是两套入口：`Kimi.exe` / `MiniMax Code.exe` 被识别为已安装，不代表 `kimi` / `mcode` 命令存在。CLI 缺失时，`resolveCliRole` 的 `reason` 会明确提示“桌面客户端不能替代 CLI”，弹窗给出官方安装命令和文档链接。
+初始化检测本身**不安装任何东西、不修改 PATH、不读取凭据**；自动安装是单独的显式动作。桌面客户端与 CLI 是两套入口：`Kimi.exe` / `MiniMax Code.exe` 被识别为已安装，不代表 `kimi` / `mcode` 命令存在。CLI 缺失时，`resolveCliRole` 的 `reason` 会明确提示“桌面客户端不能替代 CLI”，弹窗给出官方安装命令、文档链接与“一键配齐 CLI”。
+
+### 插件托管 CLI 自动安装（0.6.0）
+
+- `POST /plugins/chllm-sota/cli/install`：JSON 体可为 `{}`（安装当前缺失的 CLI；都就绪时返回 400 `cli-already-ready`）、`{ force: true }`（重装两项）或 `{ tools: ["kimi"] }`（指定 kimi / minimax 非空子集，未知项 400 `invalid-tools`）。成功返回 `202` `{ ok, job }`；已有任务运行中返回 `409 install-in-progress` 并带当前 `job`；非 Windows 返回 400 `unsupported-platform`。
+- `GET /plugins/chllm-sota/cli/install?id=<job>`：返回 `{ ok, job }`，不存在为 404 `install-job-not-found`，缺 id 为 400 `missing-job-id`；其他方法 405。`job` 含 `id`、`status`（`running` / `completed` / `failed`）、`message`、`error`、`startedAt`、`finishedAt`、`steps[]`（每项 `id`、`name`、`status`、`message`、`path`、`error`、`logTail`）。任务保存在 Host 进程内，最多保留最近 8 个；完成后会刷新 `state.roles`，弹窗再调用 `/initialize` 刷新展示。
+- 安装器由 `installManagedCliTools({ tools, root, env, onEvent })` 实现，可注入 `spawnImpl` / `exists` 测试。Windows 下启动系统 Windows PowerShell 获取并执行官方安装脚本：Kimi 用 `https://code.kimi.com/kimi-code/install.ps1`，MiniMax 用 `https://filecdn.minimax.chat/public/install.ps1`；分别设置 `KIMI_INSTALL_DIR=<root>/kimi`、`KIMI_NO_MODIFY_PATH=1`、`MCODE_INSTALL_DIR=<root>/minimax`、`MCODE_NO_MODIFY_PATH=1`。子进程 PATH 只在当次安装中前置托管目录，**不写用户或系统 PATH**；安装后通过 `findExecutable` 确认命令存在并记录 `path`。
+- MiniMax 安装前用带超时的 `HEAD` 探测 `registry.npmjs.org` 是否可达：可达则官方源优先、失败时镜像重试；不可达则直接走镜像（`CHLLM_NPM_MIRROR`，默认 `https://registry.npmmirror.com`），镜像失败回退官方源。安装失败保留日志尾与错误原因，前端可重试。实际验证：Windows 下两工具自动安装后 `initialize` 显示两个 CLI 可用且 `reviewer` / `designer` / `video` 全部就绪，用户 PATH 未被修改。
 
 ## 电脑上的配置
 
 1. **DSH 模型**：在 **设置 → 模型** 配置 Kimi API（`kimi-coding / k3.1-pro`、`moonshotai-cn / kimi-k3.1-pro`、`moonshotai / kimi-k3.1-pro` 等别名均可自动匹配）和现有 DeepSeek（`deepseek-official / deepseek-flash` 等）。默认工作流需要 DeepSeek 做需求澄清/后端、Kimi K3.1 Pro 做规划管理。
-2. **安装并登录 CLI Agent**：按 [Kimi Code CLI 开始使用](https://www.kimi.ai/zh-hans/help/kimi-code/cli-getting-started) 与 [MiniMax Code CLI 快速开始](https://code.minimax.cn/docs/cli/quick-start)，或使用初始化弹窗中的 PowerShell 命令安装 **Kimi Code CLI**（`kimi`）与 **MiniMax Code CLI**（`mcode`）并完成登录；仅安装桌面客户端不够。安装后点「重新检测」即可（检测会扫描官方安装目录与 npm 全局目录）；若仍找不到，确认新终端里 `where kimi`、`where mcode` 有路径后重启 DSH 或调整 PATH。
+2. **安装并登录 CLI Agent**：推荐在初始化弹窗点「一键配齐 CLI」，让插件按上文安装到托管目录并接入查找路径（Windows，不改系统 PATH）。也可以按 [Kimi Code CLI 开始使用](https://www.kimi.ai/zh-hans/help/kimi-code/cli-getting-started) 与 [MiniMax Code CLI 快速开始](https://code.minimax.cn/docs/cli/quick-start)，或使用初始化弹窗中的 PowerShell 命令手动安装 **Kimi Code CLI**（`kimi`）与 **MiniMax Code CLI**（`mcode`）。仅安装桌面客户端不够；若 CLI 仍要求登录，按官方提示在终端完成登录，再点「重新检测」。
 3. **模型设置**：Kimi reviewer 默认使用 `--model k3.2-flash`；可在 `config.roles.reviewer.cliModel` 覆盖。MiniMax 默认使用 CLI 已登录的默认模型；可设 `config.roles.designer.cliModel` / `video.cliModel`。`cliPermission`、`cliPromptMode`、`reasoningEffort`、`timeoutMs` 也可覆盖。
 4. **图片与插件**：保留 `dsh-image-gen` 及其 DashScope/Qwen 凭据；在 DSH **Plugins** 页面启用/停用“多模型协作”。安装本地插件选择 `frontend/` 目录。
 
 ## 模型工作记录
 
-记录文件默认是 `%DSH_HOME%\chllm-sota\activity.jsonl`（未设置 `DSH_HOME` 时是 `~/.dsh/chllm-sota/activity.jsonl`），每行是某条记录的最新 JSON 快照，按 `id` 取最后一条即可还原状态。文件不进仓库，也不记录 API Key、环境变量或工具输出；`prompt` 会保存总指挥写的完整任务书，可能包含工作区内容，请按内部资料保护。记录写入失败只记 warning，不影响模型调用。输入框小窗的阶段推断会读取当前会话的最近 `delegation` / `cli_call` 记录（只读）；完整查看页为「协作记录（测试版）」，由 `GET /records` 提供数据。
+记录文件默认是 `%DSH_HOME%\chllm-sota\activity.jsonl`（未设置 `DSH_HOME` 时是 `~/.dsh/chllm-sota/activity.jsonl`），每行是某条记录的最新 JSON 快照，按 `id` 取最后一条即可还原状态。文件不进仓库，也不记录 API Key、环境变量或工具输出；`prompt` 会保存总指挥写的完整任务书，可能包含工作区内容，请按内部资料保护。记录写入失败只记 warning，不影响模型调用。输入框小窗的阶段推断会读取当前会话的最近 `delegation` / `cli_call` 记录（只读）；完整查看页为「协作记录（测试版）」，由 `/records` 接口提供数据与删除操作。
 
 每条记录都有 `id`、`kind`、`role`、`transport`、`model`、`status`、`startedAt`、`finishedAt`、`durationMs`、`usage`、`error`、`finishReason` 等字段。状态为 `running`（工作中）、`completed`、`failed`、`cancelled`（取消或中止）或 `interrupted`（插件禁用/进程结束时仍未收到结束事件）。
 
@@ -140,7 +149,7 @@
 
 ### 读取接口
 
-`GET /plugins/chllm-sota/records` 返回最新 JSON 和工作汇总，不调用模型。支持 `limit`（默认 100，最大 500）、`offset`、`kind`、`role`、`model`、`status`、`sessionId` 查询参数；`id=<记录id>` 返回单条记录（不存在为 404）。其他方法返回 405。
+`GET /plugins/chllm-sota/records` 返回最新 JSON 和工作汇总，不调用模型。支持 `limit`（默认 100，最大 500）、`offset`、`kind`、`role`、`model`、`status`、`sessionId` 查询参数；`id=<记录id>` 返回单条记录（不存在为 404）。
 
 ```json
 {
@@ -158,9 +167,16 @@
 
 `byModel` / `byRole` 的 token、调用次数和时长只汇总 `model_call` 与 `cli_call`，`delegation` 只是任务及 prompt 记录，避免 DSH 原生执行者被计两次。需要看总指挥给其他 agent 的提示词时，读取 `records` 中带非空 `prompt` 的记录：原生 executor 在 `delegation`，Kimi/MiniMax 在 `cli_call`。
 
+### 删除接口（0.6.0）
+
+- `DELETE /plugins/chllm-sota/records?id=<记录id>`：单条永久删除。成功 200 `{ ok, deleted: true, id, summary, totalRecords }`；缺 id 400 `missing-record-id`；不存在 404 `record-not-found`；运行中 409 `record-running`（`ActivityLog.deleteRecord` 拒绝删除，避免进行中的流/任务丢失结束更新目标）；账本重写失败 500 `record-delete-failed`，内存状态回滚。
+- `POST /plugins/chllm-sota/records`，JSON `{ "action": "clear-history" }`：删除全部非 `running` 记录、保留运行中记录；200 `{ ok, cleared, kept, summary, totalRecords }`，未知 action 返回 400 `unknown-action`，重写失败 500 `record-clear-failed`。
+- 其他方法返回 405。删除不自动级联关联的 `delegation` / `model_call` / `cli_call`；没有批量选择或撤销。
+- 持久化：JSONL 是快照追加日志，删除必须重写文件。`ActivityLog.#persistAll()` 只写当前最新快照（被删 id 的历史快照一并移除），先写同目录临时文件再原子重命名；失败时恢复删除前的 `order` / `records`。`summary()` 从当前记录即时重算，所以总览、按模型 / 角色统计、token 与耗时随删除立即更新。运行中的记录会在重新加载账本时按原有规则对账为 `interrupted`。
+
 ## 验证
 
-`backend/test/plugin.test.mjs` 当前覆盖 37 项逻辑：默认工作流结构与 DeepSeek→Kimi 交接、`confirm_requirements` 的阶段与工具权限、需求确认单/阶段跨宿主重载、默认五 Agent 的 CLI/DSH 路由、跨槽位指派、自定义工作流保存与重载、空白会话重绑与已开始会话快照、`GET/POST /workflows` 预览/校验/回滚/删除/重置、状态与初始化接口（含 `roles`/`guides`/`cliSearchDirs`）、模型别名匹配（供应商前缀与显示名；无关模型不误配）、CLI 标准目录发现、文件存储原子读写、禁用恢复，以及活动账本的 `model_call` / `delegation` / `cli_call` 记录、token/耗时汇总、`GET /records` 过滤与 `GET /session-status` 的阶段推断和下一步（需求 → 规划 → 并行实施 → 独立审查 → 交付）。
+`backend/test/plugin.test.mjs` 当前覆盖 39 项逻辑：默认工作流结构与 DeepSeek→Kimi 交接、`confirm_requirements` 的阶段与工具权限、需求确认单/阶段跨宿主重载、默认五 Agent 的 CLI/DSH 路由、跨槽位指派、自定义工作流保存与重载、空白会话重绑与已开始会话快照、`GET/POST /workflows` 预览/校验/回滚/删除/重置、状态与初始化接口（含 `roles`/`guides`/`cliSearchDirs` 与托管目录）、模型别名匹配（供应商前缀与显示名；无关模型不误配）、CLI 标准目录发现、文件存储原子读写、禁用恢复，活动账本的 `model_call` / `delegation` / `cli_call` 记录、token/耗时汇总、`GET /records` 过滤、`GET /session-status` 的阶段推断和下一步，以及 0.6.0 新增的 `DELETE /records` / 清空历史（运行中保护、JSONL 重写、重读、汇总重算）与 CLI 安装任务（进度、目标选择、就绪拒绝、强制重装、错误校验）。
 
 ```powershell
 node backend/test/plugin.test.mjs

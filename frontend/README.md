@@ -1,12 +1,14 @@
 # 多模型协作插件 `@local/chllm-sota`
 
-这是可直接安装的 DSH 完整插件（0.5.1）。`index.js` 是 Host 后端，`client.js` 是模型娘介绍页、工作流编排工作台、输入框里的协作进度小窗与「协作记录（测试版）」页，`cordis.patch.yml` 声明插件行。
+这是可直接安装的 DSH 完整插件（0.6.0）。`index.js` 是 Host 后端，`client.js` 是模型娘介绍页、工作流编排工作台、输入框里的协作进度小窗与「协作记录（测试版）」页，`cordis.patch.yml` 声明插件行。
+
+> 0.6.0：协作记录支持单条删除与清空历史（运行中保护、二次确认、重写账本并重算汇总）；输入框「多模态协作」图标改为与原生控件一致的单色线性图标（不改胶囊样式）；初始化弹窗可一键把 Kimi Code CLI / MiniMax Code CLI 安装到插件托管目录并自动接入查找路径，不改系统 PATH。
 
 ## 默认工作流：标准协作
 
 开启插件后，新的普通 DSH 会话默认先进入 **标准协作**：
 
-1. **需求澄清**：先由 **DeepSeek V4.1 Flash**（DSH 模型路由）与用户讨论、确认需求。页面上的“初始化”与本工作流无关，初始化仍是只读环境检测。需求阶段只提供 `confirm_requirements` 交接工具；`team_delegate` 在此时调用会被拒绝。
+1. **需求澄清**：先由 **DeepSeek V4.1 Flash**（DSH 模型路由）与用户讨论、确认需求。页面上的“初始化”与本工作流无关，环境检测本身不读取 API Key；缺失 CLI 时可显式点“一键配齐 CLI”。需求阶段只提供 `confirm_requirements` 交接工具；`team_delegate` 在此时调用会被拒绝。
 2. **规划与管理**：用户确认后，DeepSeek 提交需求确认单；同一个会话自动切到 **Kimi K3.1 Pro** 总指挥，并立刻进入规划阶段。确认单随交接结果留在对话中，K3.1 Pro 不重复询问已确认内容。
 3. **并行实施**：K3.1 Pro 在同一轮里用 `team_delegate` 同时派发 `executor` 后端（**DeepSeek V4.1 Flash**，DSH 原生子会话）与 `designer` 前端（**MiniMax M4**，MiniMax Code CLI），前后端一起开工。
 4. **独立审查**：`reviewer`（**Kimi K3.2 Flash**，Kimi Code CLI）审核实现、测试证据与风险。审核意见只会直接回到 K3.1 Pro；由总指挥分类、派给对应执行者修复并复审，直到关键问题关闭再交付。
@@ -46,10 +48,11 @@ DSH 输入框左下工具行（权限控制 / 可选计划控件之后）新增�
 - 状态：只有当前阶段真正有对应负责者在跑时才显示“进行中”（`stepRunning`）；若只是总指挥的根级模型调用在跑（如阶段间的整理），显示“总指挥处理中”，不会把上一位 worker 误标为进行中；最后交付完成后显示“已完成”。未接入工作流的会话显示“当前会话尚未接入”，并提示下一条消息后接入；未知会话会展示当前默认工作流首步；接口失败可重试。
 - 数据会在弹窗打开时立刻读取，并在打开期间每 3 秒自动刷新；弹窗底部明确标注“按工作流与最近记录推断 · 3 秒刷新”。阶段判定：`phase=requirements` 是需求澄清；`phase=manager` 且还没有本会话的 `delegation` / `cli_call` 记录时为规划管理；之后按最新一条 worker 记录推断到并行实施 / 独立审查 / 视频。若 `nextStep=deliver` 且最后一批 worker 都已完成，之后又出现新的根级 `commander` `model_call`，推进到验收交付；该调用完成且没有 running 记录时 `completed=true`（显示“已完成”）。没有收尾信号时保留最后已到达的 worker 阶段，不臆测已验收。
 - 弹窗底部「打开工作流选择」通过 `layout.selectPanel('chllm-sota')` 切到工作流编排页；`apply` 注册了 `conversation.input.left` 列表项（id `chllm-sota-pulse`，order 20）。该 slot 在 `InputBar` 的权限/计划 `.modes` 之后（它没有更靠前的独立 slot），所以现实顺序是“完全权限 → 计划控件（如显示）→ 多模态协作小窗”。
+- 0.6.0 图标：入口与弹窗标题统一改用 `ICONS.pulse` 的 `currentColor` 多节点汇聚线性图标（15px，与相邻原生线框控件同风格），去掉紫色渐变底、圆形底和投影；入口胶囊的底色、边框、“已开启”状态与弹窗布局均未改动。
 
 ## 协作记录（测试版）
 
-左侧导航新增「协作记录」及活动账本展示页，数据来自 Host 的只读 `GET /plugins/chllm-sota/records`（`activity.js` 记录后端由 main 的模型工作记录功能提供，这里补上独立查看页）。该功能已随 `test/activity-ledger` 合入 main。
+左侧导航新增「协作记录」及活动账本展示页，读取 Host 的 `GET /plugins/chllm-sota/records`（`activity.js` 记录后端由 main 的模型工作记录功能提供，这里补上独立查看页）。该功能已随 `test/activity-ledger` 合入 main；0.6.0 起支持删除记录。
 
 - **总览**：模型 / CLI 调用数、完成 / 失败状态、委派任务数、Token 总量与总量拆分、累计耗时、运行中数量；统计来自完整账本，不受明细筛选影响。
 - **按模型用量**：每个模型的调用数、角色、token 占比条与耗时。
@@ -57,11 +60,12 @@ DSH 输入框左下工具行（权限控制 / 可选计划控件之后）新增�
 - **展开记录**：查看 Provider、通道、会话、父子会话、Agent、关联委派、attempt、轮次 / 步骤、起止时间、结束原因；`usage` 的输入 / 输出 / 缓存读 / 缓存写 / 推理 / 合计；失败 `error`；以及 `prompt` 任务书原文。没有任务书的记录不显示原文区。
 - **从输入框进入**：多模态协作弹窗底部新增「查看协作记录」，点击后切到「协作记录」并自动带上当前 `sessionId` 筛选（chip 可清除）。该路径同时验证 `pendingActivitySession` 与 `requestView('activity')` / `layout.selectPanel('chllm-sota')`。
 - **演示数据**：没有可展示的真实记录时（或任何时候），点「查看示例数据」可以查看 5 条本地示例（明确标为 DEMO，不写入账本）；「查看真实记录」回到真实接口。演示模式对应 4 个模型、12,600 token 的样例，用于展示数值、占比条、token 明细与任务书。
+- **删除记录（0.6.0）**：每条记录右侧有垃圾桶按钮，点击弹出二次确认；运行中记录按钮置灰且接口返回 409，不能删除。确认后真正从账本移除（`DELETE /records?id=…`），并重算总览 / 按模型用量 / token / 耗时，刷新后仍删除。顶部「清空历史记录」在二次确认后清空所有非运行中记录、保留运行中记录（`POST /records { action: "clear-history" }`）。默认只删当前一条，不连带关联的 `delegation` / `model_call`；无批量勾选、撤销或回收站；演示数据不提供删除。弹窗支持取消、Escape / 点遮罩关闭，默认焦点在“取消”。
 - **健壮性**：初始加载、读取失败 / 重试、空账本、筛选无结果、刷新中（不反复闪 `aria-busy`）、每 6 秒自动刷新（隐藏页不刷）、筛选后请求竞态保护都有处理；`prefers-color-scheme: dark` 与窄屏均有样式；按钮、筛选控件有键盘焦点样式。
 
-新增组件：`ActivityView`、`activityFormat*`、`createActivityDemoPayload`、`activityMatchesFilters`；新增常量 `RECORDS_URL`；`openActivityStudio(sessionId)` 与 `ComposerPulse` 的 `openActivityStudio` 可选 prop。额外用本地 Host + Edge 自动化验证了筛选、展开、演示、从弹窗进入按会话过滤、英文与暗色。
+新增组件：`ActivityView`、`activityFormat*`、`createActivityDemoPayload`、`activityMatchesFilters`；新增常量 `RECORDS_URL`；`openActivityStudio(sessionId)` 与 `ComposerPulse` 的 `openActivityStudio` 可选 prop。额外用本地 Host + Edge 自动化验证了筛选、展开、演示、从弹窗进入按会话过滤、英文与暗色；0.6.0 还验证了运行中录制保护、取消 / Escape、单条删除、清空历史、重载保留与统计重算。
 
-## 环境监测、CLI 发现与模型别名匹配（0.5.1）
+## 环境监测、CLI 发现、模型别名匹配与自动安装（0.5.1 → 0.6.0）
 
 **为什么“Kimi API 已配置 / 桌面客户端已安装”仍可能显示未就绪？**
 
@@ -75,12 +79,20 @@ DSH 输入框左下工具行（权限控制 / 可选计划控件之后）新增�
 - **CLI 发现**：`findExecutable` / `detectCliAgents` 除当前 PATH 外，还枚举官方安装目录与常见位置：`~/.kimi-code/bin`、`~/.minimax-code`、`%APPDATA%\npm`、`%LOCALAPPDATA%\pnpm`、`~/.bun/bin`、`~/.volta/bin`、`winget\Links`、scoop、chocolatey 等；结果带 `source: "path" | "common" | "explicit"`。`createCliSubagentProvider` 使用同一套发现逻辑，因此安装后不必重启 DSH 即可点「重新检测」使用。
 - **分层初始化**：`POST /plugins/chllm-sota/initialize` 现在会刷新并返回 `roles`（模型路由）、`guides`（CLI 安装命令与官方文档链接）、`diagnostics.cliSearchDirs`。弹窗分「桌面客户端 / 工作流 CLI / DSH 模型路由」三层展示；CLI 缺失时直接展示 PowerShell 安装命令、npm 备用命令与官方文档链接，并提供「重新检测」。
 - **角色页诊断**：Kimi / MiniMax 角色页的「配置检测」会在下方列出未就绪原因（如“审核: 未找到 Kimi Code CLI…”），不再只有一个红色“未就绪”。工作流页的问题列表也复用同一原因。
-- 初始化仍**只读**：不自动安装软件、不读取 API Key、不改系统 PATH；只是把“缺什么、为什么、怎么装”说清楚，并在安装后重新扫描。
+- 初始化检测本身仍**只读**：不读取 API Key、不改系统 PATH；只是把“缺什么、为什么、怎么装”说清楚，并在安装后重新扫描。自动安装是单独的显式动作（见下）。
 
 对应 Windows PowerShell 安装命令：
 
 - Kimi Code CLI：`irm https://code.kimi.com/kimi-code/install.ps1 | iex`；npm：`npm install -g @moonshot-ai/kimi-code`（首次使用还需 Git for Windows）。文档：[Kimi Code CLI 开始使用](https://www.kimi.ai/zh-hans/help/kimi-code/cli-getting-started)。
 - MiniMax Code CLI：`irm https://filecdn.minimax.chat/public/install.ps1 | iex`；npm：`npm install -g @minimax-ai/code`。文档：[MiniMax Code CLI 快速开始](https://code.minimax.cn/docs/cli/quick-start)。
+
+### 0.6.0：插件托管自动配齐 CLI
+
+- 初始化弹窗在缺失 CLI 时显示「一键配齐 CLI」，全部就绪后改为「重新安装 CLI」；点击后显示两个工具的阶段、进度日志与失败原因，完成后自动重新检测。首次启用时不会静默下载。
+- `POST /plugins/chllm-sota/cli/install`（`{}` 自动安装缺失项，`{ force: true }` 重装两项，也可 `{ tools: ["kimi"] }` 指定）返回 202 与 job id；`GET /plugins/chllm-sota/cli/install?id=<job>` 轮询进度。已有任务运行时重复 POST 返回 409 `install-in-progress`。
+- 只支持 Windows 自动安装；下载官方安装脚本并设置 `KIMI_INSTALL_DIR` / `KIMI_NO_MODIFY_PATH=1` 与 `MCODE_INSTALL_DIR` / `MCODE_NO_MODIFY_PATH=1`，安装到 `$DSH_HOME/plugin-data/chllm-sota/cli/kimi` 与 `.../cli/minimax`。`commonCliDirectories()` 会优先搜索这两个插件托管目录，因此安装完无需改 PATH、也无需重启 DSH 即可生效（检测结果的 `source` 为 `common`）。
+- MiniMax 会先探测 npm 官方源是否可达；不可达时优先改用镜像（默认 `https://registry.npmmirror.com`，可用 `CHLLM_NPM_MIRROR` 覆盖），镜像也失败则回退官方源重试。Kimi 官方 CDN 直接下载。
+- 只安装 CLI 二进制与本机运行依赖，不保存登录凭据、不修改系统环境变量；若官方 CLI 仍要求登录，弹窗会明确提示在终端按官方文档完成登录。
 
 ## 简介、作者的话与配图
 
@@ -97,13 +109,13 @@ DSH 输入框左下工具行（权限控制 / 可选计划控件之后）新增�
 - 子代理只收到总指挥的任务书；DSH 原生 worker 可通过 `send_message` 继续沟通，CLI worker 是一次性进程，返工时重新派发完整任务书。需要千问生图时由总指挥或 DSH worker 调用已安装 `dsh-image-gen` 的 `generate_image`、`generate_images`、`edit_image`，再把产物路径写进 CLI 任务书。
 - 页面“配置检测”读取 `GET /plugins/chllm-sota/status`，显示基础 Agent/模型路由、CLI 和生图/视频工具状态；角色页还会展开未就绪原因。“重新检测”即时刷新。
 - 模型工作记录：`activity.js` 把 DSH `model_call`、原生 `delegation`、Kimi/MiniMax 的 `cli_call`（状态、token、耗时与任务书原文）写入 `$DSH_HOME/chllm-sota/activity.jsonl`；`GET /plugins/chllm-sota/records` 提供汇总、筛选与单条查询。输入框进度小窗读取其最近记录，完整查看页为「协作记录（测试版）」。
-- 左侧导航底部“初始化”按钮调用 `POST /plugins/chllm-sota/initialize`，分层检测桌面客户端、`kimi` / `mcode` CLI 与 DSH 模型路由，给出安装/修复提示；只读，不安装、不读取 API Key。
+- 左侧导航底部“初始化”按钮调用 `POST /plugins/chllm-sota/initialize`，分层检测桌面客户端、`kimi` / `mcode` CLI 与 DSH 模型路由，给出安装/修复提示；检测本身只读、不读取 API Key，缺失 CLI 时可显式点“一键配齐 CLI”。
 - 关闭插件会卸载总指挥提示词、`team_delegate`、三个 CLI 外部子代理 provider、状态/初始化/工作流接口，并恢复被接管会话的模型；只需在 DSH Plugins 页面切换一次。工作流及会话阶段状态保留，重新开启后会继续读取。
 
 ## 安装和使用
 
 1. 在 DSH **设置 → 模型** 中配置 Kimi API（例如自定义 provider `kimi-coding` + 模型 `k3.1-pro`，或 `moonshotai-cn` + `kimi-k3.1-pro`）和现有 DeepSeek 执行者。模型 ID 的供应商前缀、分隔符与显示名差异会自动匹配；总指挥与需求澄清通过 DSH API 调用，不依赖本机 Kimi 客户端。
-2. 安装并登录官方 [Kimi Code CLI](https://www.kimi.ai/zh-hans/help/kimi-code/cli-getting-started)（命令 `kimi`）与 [MiniMax Code CLI](https://code.minimax.cn/docs/cli/quick-start)（命令 `mcode`）。在终端确认 `where kimi`、`where mcode` 有路径并完成登录；只安装桌面客户端不够。安装后直接点「初始化」里的「重新检测」；若仍找不到，再重启 DSH 或把命令目录加入 PATH。
+2. 安装并登录官方 [Kimi Code CLI](https://www.kimi.ai/zh-hans/help/kimi-code/cli-getting-started)（命令 `kimi`）与 [MiniMax Code CLI](https://code.minimax.cn/docs/cli/quick-start)（命令 `mcode`）。推荐在「初始化」里点「一键配齐 CLI」，让插件自动安装到托管目录并接入查找路径（Windows；不改系统 PATH）；也可以按上面的官方命令手动安装。只安装桌面客户端不够。无论哪种方式，若 CLI 仍要求登录，请按官方提示在终端完成登录；之后点「重新检测」。
 3. 配好 `dsh-image-gen` 的千问凭据（继续使用现有配置）。在 DSH **Plugins → Add plugin** 选择本目录 `frontend/`，保持“多模型协作”开启。
 4. 打开“工作流选择”：保持默认的“标准协作”，或选择/编排自己的团队；点“应用并新建对话”或直接到 DSH 新建会话。
 5. 第一轮先用 DeepSeek 确认需求。需求明确后，DeepSeek 调 `confirm_requirements` 交棒给 K3.1 Pro；之后 K3.1 Pro 会按工作流规划、并行派发、审核与验收。
@@ -114,4 +126,4 @@ DSH 输入框左下工具行（权限控制 / 可选计划控件之后）新增�
 
 - 原始素材在 `photo/`，只读；`scripts/make-assets.ps1` 生成 `assets/`，`scripts/inline-assets.mjs` 将图片内联到 `client.js` 的 ASSETS 块。
 - Host 后端不依赖额外 npm 包，也不需要构建；通过本地目录 `link:` 安装后，DSH HMR 可热重载修改。
-- 后端逻辑测试位于 [backend/test/plugin.test.mjs](../backend/test/plugin.test.mjs)，技术路线和配置说明见 [backend/README.md](../backend/README.md)。当前 `node backend/test/plugin.test.mjs` 覆盖 37 项测试（含模型别名匹配、CLI 标准目录发现、活动记录与输入框状态接口）。
+- 后端逻辑测试位于 [backend/test/plugin.test.mjs](../backend/test/plugin.test.mjs)，技术路线和配置说明见 [backend/README.md](../backend/README.md)。当前 `node backend/test/plugin.test.mjs` 覆盖 39 项测试（含模型别名匹配、CLI 标准目录发现、活动记录与输入框状态接口、账本删除 / 清空历史、CLI 安装任务进度与目标选择）。

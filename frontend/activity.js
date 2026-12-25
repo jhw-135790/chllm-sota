@@ -7,7 +7,7 @@
  */
 
 import { randomUUID } from 'node:crypto'
-import { appendFileSync, existsSync, mkdirSync, readFileSync } from 'node:fs'
+import { appendFileSync, existsSync, mkdirSync, readFileSync, renameSync, unlinkSync, writeFileSync } from 'node:fs'
 import { dirname } from 'node:path'
 
 export const USAGE_FIELDS = [
@@ -172,6 +172,32 @@ export class ActivityLog {
     }
   }
 
+  /**
+   * Rewrite the JSONL file from the current latest-snapshot map. Deletions must
+   * drop every historical snapshot of a removed id, so a simple append cannot
+   * express them. Write a sibling temp file first and replace atomically; on
+   * failure the caller restores the in-memory maps and surfaces the error.
+   */
+  #persistAll() {
+    if (!this.path) return
+    const tempPath = `${this.path}.${process.pid}.${this.now()}.tmp`
+    try {
+      mkdirSync(dirname(this.path), { recursive: true })
+      const lines = []
+      for (const id of this.order) {
+        const record = this.records.get(id)
+        if (record) lines.push(JSON.stringify(record))
+      }
+      writeFileSync(tempPath, lines.length ? `${lines.join('\n')}\n` : '', { encoding: 'utf8', mode: 0o600 })
+      renameSync(tempPath, this.path)
+      this.persistenceError = null
+    } catch (error) {
+      try { unlinkSync(tempPath) } catch {}
+      this.#reportError(error)
+      throw error
+    }
+  }
+
   #clone(record) {
     return structuredClone(record)
   }
@@ -279,6 +305,56 @@ export class ActivityLog {
     this.records.set(id, next)
     this.#append(next)
     return this.#clone(next)
+  }
+
+  /**
+   * Permanently remove one record. Running records are never removable so a
+   * stream/task in progress cannot lose its end-of-run update target.
+   */
+  deleteRecord(id) {
+    const current = this.records.get(id)
+    if (!current) return { ok: false, reason: 'not-found', id }
+    if (current.status === 'running') return { ok: false, reason: 'running', id }
+    const previousOrder = this.order
+    this.order = this.order.filter((entry) => entry !== id)
+    this.records.delete(id)
+    try {
+      this.#persistAll()
+    } catch (error) {
+      this.order = previousOrder
+      this.records.set(id, current)
+      throw error
+    }
+    return { ok: true, id }
+  }
+
+  /**
+   * Remove all non-running records while keeping running work intact. Returns
+   * the number cleared and the number of running records kept.
+   */
+  clearHistory() {
+    const removable = []
+    let kept = 0
+    for (const id of this.order) {
+      const record = this.records.get(id)
+      if (!record) continue
+      if (record.status === 'running') kept += 1
+      else removable.push(id)
+    }
+    if (!removable.length) return { cleared: 0, kept }
+    const previousOrder = this.order
+    const previousRecords = new Map(this.records)
+    const removeSet = new Set(removable)
+    this.order = this.order.filter((id) => !removeSet.has(id))
+    for (const id of removable) this.records.delete(id)
+    try {
+      this.#persistAll()
+    } catch (error) {
+      this.order = previousOrder
+      this.records = previousRecords
+      throw error
+    }
+    return { cleared: removable.length, kept }
   }
 
   get(id) {
