@@ -1,10 +1,12 @@
 # 多模型协作插件：后端技术路线与使用说明
 
-实现状态：**已实现（0.6.0）**。完整 DSH 插件位于 [frontend](../frontend/README.md)，Host 后端在 [frontend/index.js](../frontend/index.js)，前端页面在 [frontend/client.js](../frontend/client.js)。
+实现状态：**已实现（0.6.1）**。完整 DSH 插件位于 [frontend](../frontend/README.md)，Host 后端在 [frontend/index.js](../frontend/index.js)，前端页面在 [frontend/client.js](../frontend/client.js)。
 
 > 0.5.1：`test/activity-ledger` 的「协作记录」已合入 main；同时修复模型别名匹配误判与 CLI 发现范围过窄，并让初始化接口返回分层诊断。
 >
 > 0.6.0：协作记录支持单条删除与清空历史（运行中保护、JSONL 原子重写、汇总重算）；输入框多模态协作图标改为单色线性节点图标；初始化弹窗支持插件托管一键安装 Kimi Code CLI / MiniMax Code CLI，链接入查找路径且不改系统 PATH。
+>
+> 0.6.1：修复 Kimi reviewer 的受管模型别名（`kimi-code/k3.2-flash`）；CLI 就绪判定加入“已安装但未登录 / 未配置模型”诊断；Kimi reviewer 的 `reasoningEffort` 通过 `KIMI_MODEL_THINKING_EFFORT` 透传；新增按角色调思考强度的工作流 API 与 UI，覆盖持久化到 `effortOverrides`。
 
 ## 默认工作流：标准协作
 
@@ -59,18 +61,20 @@
 
 ## 工作流 API 与持久化
 
-- `GET /plugins/chllm-sota/workflows`：返回 `activeWorkflowId`、`defaultWorkflowId`、工作流列表（每项带 `readiness` 与环境就绪问题）、`agents`（含 `available` / `reason` / `native` / `kind`）、`slots`、`cli` 与 `integrations`。不调用模型，不读取密钥。
+- `GET /plugins/chllm-sota/workflows`：返回 `activeWorkflowId`、`defaultWorkflowId`、工作流列表（每项带 `readiness` 与环境就绪问题）、`agents`（含 `available` / `reason` / `native` / `kind` / `reasoningEffort`）、`efforts`（按角色的 `current` / `default` / `options` / `overridden` 与 `hasOverrides`）、`slots`、`cli` 与 `integrations`。不调用模型，不读取密钥。
 - `POST /plugins/chllm-sota/workflows`：JSON 体按 `action` 分支：
   - `apply`：`{ action: "apply", workflowId }` 把内置/自定义工作流设为后续新会话的默认（同时重绑尚未收到用户消息的空白会话）。
   - `save`：`{ action: "save", workflow, activate? }` 新建或更新自定义工作流；内置工作流只读，新建时自动生成 `custom-xxxxxxxx` id；响应含 `savedWorkflowId`。若 `activate: true` 或更新的是当前活动自定义工作流，会立即生效。
   - `delete`：`{ action: "delete", workflowId }` 删除自定义工作流；若它为当前活动工作流则回退到 `standard`。
   - `reset`：`{ action: "reset" }` 清空自定义工作流并把活动工作流重置为 `standard`。
   - `preview`：`{ action: "preview", workflow }` 只校验并返回 `readiness` 与 `prompts`（`requirements` / `manager` 两份原始系统提示词），不保存。
+  - `set-effort`（0.6.1）：`{ action: "set-effort", roleId, effort }` 调整单个角色的思考强度；`effort` 必须在该角色允许档位内（commander / reviewer：`low` `high` `max`；executor：`low` `medium` `high` `max`；designer / video：`low` `medium` `high` `xhigh` `max`）；传 `null` / `"default"` 或设回角色默认值会移除该项覆盖。未知角色 400 `invalid-role`，不支持的档位 400 `invalid-effort`。
+  - `reset-effort`（0.6.1）：`{ action: "reset-effort" }` 清空全部强度覆盖，恢复配置默认档位。
   - 错误统一为 `{ ok: false, error, message }`；未知动作 `400 unknown-action`，未知 id `404 workflow-not-found`，存储失败 `500 workflow-save-failed`。
 - `GET /plugins/chllm-sota/status` 额外返回 `workflow: { id, name, builtin }`；`roles.*` 在可用的 DSH 角色上带 `matchedBy` / `matchedSpecModel`，`cli.*` 带 `source`（见下文）。
 - `POST /plugins/chllm-sota/initialize` 的检测仍是只读（不读取 API Key），返回 `roles`、`guides`、`diagnostics.cliSearchDirs`（见下文）；自动安装由单独的 `POST /plugins/chllm-sota/cli/install` 显式触发。
 
-持久化文件默认位于 `$DSH_HOME/plugin-data/chllm-sota/workflows-<profile>.json`（未设置 `DSH_HOME` 时退回 `~/.dsh`；profile 来自 `DSH_PROFILE`，默认 `default`）。文件包含 `activeWorkflowId`、`customWorkflows`、每个会话的 `workflow` 快照、阶段（`requirements` / `manager`）、需求确认单摘要与 `hasUserInput` 标记；采用临时文件 + 原子重命名的串行写入。它不包含聊天正文、命令输出或任何密钥。测试与嵌入式使用可通过 `apply(ctx, config, { workflowStore })` 注入存储；传 `workflowStore: false` 可仅使用内存状态。
+持久化文件默认位于 `$DSH_HOME/plugin-data/chllm-sota/workflows-<profile>.json`（未设置 `DSH_HOME` 时退回 `~/.dsh`；profile 来自 `DSH_PROFILE`，默认 `default`）。文件包含 `activeWorkflowId`、`customWorkflows`、每个会话的 `workflow` 快照、阶段（`requirements` / `manager`）、需求确认单摘要、`hasUserInput` 标记与 `effortOverrides`（仅保存与默认不同的档位）；采用临时文件 + 原子重命名的串行写入。它不包含聊天正文、命令输出或任何密钥。测试与嵌入式使用可通过 `apply(ctx, config, { workflowStore })` 注入存储；传 `workflowStore: false` 可仅使用内存状态。
 
 会话归属规则：已开始（收到过用户消息）的会话保留启动时的工作流快照；尚未开始的空白会话会跟随当前默认工作流重新绑定。工作流选择页提示了这一点，新会话则总是使用当前默认工作流。
 
@@ -96,7 +100,7 @@
 
 客户端在 `conversation.input.left` 注册 `chllm-sota-pulse`（order 20），小窗展开所需的样式随组件自身挂载（`pulseCss`）；「打开工作流选择」通过 `layout.selectPanel('chllm-sota')` 切到主页面，并用 `requestedView` 让 Page 在挂载时选中「工作流选择」。`conversation.input.left` 位于权限/计划控件的 `.modes` 之后，因此实际顺序是「权限 → 计划（若常显）→ 多模态协作小窗」；没有更靠近权限控件的独立 slot。
 
-## 环境检测、CLI 发现、模型别名匹配与自动安装（0.5.1 → 0.6.0）
+## 环境检测、CLI 发现、模型别名匹配与自动安装（0.5.1 → 0.6.1）
 
 `POST /plugins/chllm-sota/initialize` 的响应新增：
 
@@ -124,13 +128,21 @@
 - `POST /plugins/chllm-sota/cli/install`：JSON 体可为 `{}`（安装当前缺失的 CLI；都就绪时返回 400 `cli-already-ready`）、`{ force: true }`（重装两项）或 `{ tools: ["kimi"] }`（指定 kimi / minimax 非空子集，未知项 400 `invalid-tools`）。成功返回 `202` `{ ok, job }`；已有任务运行中返回 `409 install-in-progress` 并带当前 `job`；非 Windows 返回 400 `unsupported-platform`。
 - `GET /plugins/chllm-sota/cli/install?id=<job>`：返回 `{ ok, job }`，不存在为 404 `install-job-not-found`，缺 id 为 400 `missing-job-id`；其他方法 405。`job` 含 `id`、`status`（`running` / `completed` / `failed`）、`message`、`error`、`startedAt`、`finishedAt`、`steps[]`（每项 `id`、`name`、`status`、`message`、`path`、`error`、`logTail`）。任务保存在 Host 进程内，最多保留最近 8 个；完成后会刷新 `state.roles`，弹窗再调用 `/initialize` 刷新展示。
 - 安装器由 `installManagedCliTools({ tools, root, env, onEvent })` 实现，可注入 `spawnImpl` / `exists` 测试。Windows 下启动系统 Windows PowerShell 获取并执行官方安装脚本：Kimi 用 `https://code.kimi.com/kimi-code/install.ps1`，MiniMax 用 `https://filecdn.minimax.chat/public/install.ps1`；分别设置 `KIMI_INSTALL_DIR=<root>/kimi`、`KIMI_NO_MODIFY_PATH=1`、`MCODE_INSTALL_DIR=<root>/minimax`、`MCODE_NO_MODIFY_PATH=1`。子进程 PATH 只在当次安装中前置托管目录，**不写用户或系统 PATH**；安装后通过 `findExecutable` 确认命令存在并记录 `path`。
-- MiniMax 安装前用带超时的 `HEAD` 探测 `registry.npmjs.org` 是否可达：可达则官方源优先、失败时镜像重试；不可达则直接走镜像（`CHLLM_NPM_MIRROR`，默认 `https://registry.npmmirror.com`），镜像失败回退官方源。安装失败保留日志尾与错误原因，前端可重试。实际验证：Windows 下两工具自动安装后 `initialize` 显示两个 CLI 可用且 `reviewer` / `designer` / `video` 全部就绪，用户 PATH 未被修改。
+- MiniMax 安装前用带超时的 `HEAD` 探测 `registry.npmjs.org` 是否可达：可达则官方源优先、失败时镜像重试；不可达则直接走镜像（`CHLLM_NPM_MIRROR`，默认 `https://registry.npmmirror.com`），镜像失败回退官方源。安装失败保留日志尾与错误原因，前端可重试。实际验证：Windows 下两工具自动安装成功、命令可找到且用户 PATH 未被修改；MiniMax 实际 CLI 调用通过，Kimi 在未登录时按 0.6.1 的判定如实显示“待登录”，完成 `kimi login` 后 `reviewer` 才会就绪。
+
+### CLI 就绪判定、Kimi 别名与思考强度（0.6.1）
+
+- **命令可用 ≠ 就绪**：`detectCliAgents()` 仍保留原来的纯命令查找形状；运行时的 `detectCliAgentsWithReadiness()` 在命令存在时追加 `ready`、`configured`、`configPath` 等字段。Kimi 读取 `~/.kimi-code/config.toml`（或 `KIMI_CODE_HOME`）：要求同时存在 `default_model` 与至少一个 `[models."别名"]`；`kimi login` 之后才会有这些内容。MiniMax 检查 `~/.minimax/auth` 或 `config.yaml`（兼容 `~/.minimax-code`）。未就绪时 `resolveCliRole` 返回 `available:false` 并携带可操作的 `reason`（如“请运行 `kimi login`”），不会被 `workflowReadiness` / 初始化弹窗当作可用。
+- **Kimi 别名**：`DEFAULT_KIMI_CLI_MODEL = "kimi-code/k3.2-flash"`。Kimi Code CLI 2.11.0 的 `--model` 读取 `config.toml` 的模型别名，`kimi login` 写入的是 `kimi-code/<modelId>`；旧默认裸 `k3.2-flash` 会报 `not configured`。Kimi 若已配置但没有 reviewer 所需别名，`reviewer.available=false` 并提示确认别名或覆盖 `config.roles.reviewer.cliModel`（可兼容旧的自定义裸别名）。
+- **Kimi effort 透传**：`DEFAULT_ROLES.reviewer.reasoningEffort = "high"`；`runCliAgent` 对它设置子进程环境变量 `KIMI_MODEL_THINKING_EFFORT`。Kimi CLI 没有 `--effort` 参数；MiniMax 仍使用 `--effort`；DSH 角色使用原生 `reasoningEffort`。
+- **强度调节**：`handleWorkflowAction` 的 `set-effort` / `reset-effort` 更新 `state.effortOverrides`、修改 `state.definitions` 中的 `reasoningEffort` 并刷新 `state.roles`；CLI provider 持有同一份 spec 对象，因此新的 reviewer env / MiniMax `--effort` 会对下一次调用生效。已挂载且仍由插件持有模型选择的 DSH 会话会通过 `syncManagedRoutesToEffort()` 更新下一次请求；用户手动换过模型的会话不动。`efforts` 会随 `GET /workflows` 返回；初始 `hasOverrides=false`，无覆盖时默认总指挥 `max`、其余 `high`。
+- **兼容**：旧的 workflow 文件没有 `effortOverrides` 时按空对象读取；`detectCliAgents` / `resolveRoles` 的既有测试注入（缺少 ready 字段）按可用处理。
 
 ## 电脑上的配置
 
 1. **DSH 模型**：在 **设置 → 模型** 配置 Kimi API（`kimi-coding / k3.1-pro`、`moonshotai-cn / kimi-k3.1-pro`、`moonshotai / kimi-k3.1-pro` 等别名均可自动匹配）和现有 DeepSeek（`deepseek-official / deepseek-flash` 等）。默认工作流需要 DeepSeek 做需求澄清/后端、Kimi K3.1 Pro 做规划管理。
 2. **安装并登录 CLI Agent**：推荐在初始化弹窗点「一键配齐 CLI」，让插件按上文安装到托管目录并接入查找路径（Windows，不改系统 PATH）。也可以按 [Kimi Code CLI 开始使用](https://www.kimi.ai/zh-hans/help/kimi-code/cli-getting-started) 与 [MiniMax Code CLI 快速开始](https://code.minimax.cn/docs/cli/quick-start)，或使用初始化弹窗中的 PowerShell 命令手动安装 **Kimi Code CLI**（`kimi`）与 **MiniMax Code CLI**（`mcode`）。仅安装桌面客户端不够；若 CLI 仍要求登录，按官方提示在终端完成登录，再点「重新检测」。
-3. **模型设置**：Kimi reviewer 默认使用 `--model k3.2-flash`；可在 `config.roles.reviewer.cliModel` 覆盖。MiniMax 默认使用 CLI 已登录的默认模型；可设 `config.roles.designer.cliModel` / `video.cliModel`。`cliPermission`、`cliPromptMode`、`reasoningEffort`、`timeoutMs` 也可覆盖。
+3. **模型设置**：Kimi reviewer 默认使用 `--model kimi-code/k3.2-flash`（Kimi CLI 登录后的受管别名；旧手动配置可覆盖 `config.roles.reviewer.cliModel`）。MiniMax 默认使用 CLI 已登录的默认模型；可设 `config.roles.designer.cliModel` / `video.cliModel`。`cliPermission`、`cliPromptMode`、`reasoningEffort`、`timeoutMs` 也可覆盖；其中 reviewer 的 `reasoningEffort` 会写入 `KIMI_MODEL_THINKING_EFFORT`，designer/video 的会写成 `mcode --effort`。日常调档也可直接用工作流页的「模型思考强度」面板。
 4. **图片与插件**：保留 `dsh-image-gen` 及其 DashScope/Qwen 凭据；在 DSH **Plugins** 页面启用/停用“多模型协作”。安装本地插件选择 `frontend/` 目录。
 
 ## 模型工作记录
@@ -176,7 +188,7 @@
 
 ## 验证
 
-`backend/test/plugin.test.mjs` 当前覆盖 39 项逻辑：默认工作流结构与 DeepSeek→Kimi 交接、`confirm_requirements` 的阶段与工具权限、需求确认单/阶段跨宿主重载、默认五 Agent 的 CLI/DSH 路由、跨槽位指派、自定义工作流保存与重载、空白会话重绑与已开始会话快照、`GET/POST /workflows` 预览/校验/回滚/删除/重置、状态与初始化接口（含 `roles`/`guides`/`cliSearchDirs` 与托管目录）、模型别名匹配（供应商前缀与显示名；无关模型不误配）、CLI 标准目录发现、文件存储原子读写、禁用恢复，活动账本的 `model_call` / `delegation` / `cli_call` 记录、token/耗时汇总、`GET /records` 过滤、`GET /session-status` 的阶段推断和下一步，以及 0.6.0 新增的 `DELETE /records` / 清空历史（运行中保护、JSONL 重写、重读、汇总重算）与 CLI 安装任务（进度、目标选择、就绪拒绝、强制重装、错误校验）。
+`backend/test/plugin.test.mjs` 当前覆盖 41 项逻辑：默认工作流结构与 DeepSeek→Kimi 交接、`confirm_requirements` 的阶段与工具权限、需求确认单/阶段跨宿主重载、默认五 Agent 的 CLI/DSH 路由、跨槽位指派、自定义工作流保存与重载、空白会话重绑与已开始会话快照、`GET/POST /workflows` 预览/校验/回滚/删除/重置、状态与初始化接口（含 `roles`/`guides`/`cliSearchDirs` 与托管目录）、模型别名匹配（供应商前缀与显示名；无关模型不误配）、CLI 标准目录发现与登录 / 模型就绪判定、文件存储原子读写、禁用恢复，活动账本的 `model_call` / `delegation` / `cli_call` 记录、token/耗时汇总、`GET /records` 过滤、`GET /session-status` 的阶段推断和下一步，0.6.0 的 `DELETE /records` / 清空历史（运行中保护、JSONL 重写、重读、汇总重算）与 CLI 安装任务（进度、目标选择、就绪拒绝、强制重装、错误校验），以及 0.6.1 的思考强度 API（设值 / 校验 / 回退 / 持久化 / 重载 / 重置 / 已挂载会话同步 / reviewer `KIMI_MODEL_THINKING_EFFORT` 透传）。
 
 ```powershell
 node backend/test/plugin.test.mjs

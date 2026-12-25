@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { EventEmitter } from 'node:events'
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -26,6 +26,7 @@ import {
   cliProviderName,
   createFileWorkflowStore,
   detectCliAgents,
+  detectCliAgentsWithReadiness,
   detectLocalEnvironment,
   findExecutable,
   isOrdinaryRootAgent,
@@ -302,7 +303,8 @@ test('roles resolve K3.1 Pro and DeepSeek through DSH and K3.2/MiniMax through C
   assert.equal(definitions.commander.transport, 'dsh')
   assert.equal(definitions.reviewer.transport, 'cli')
   assert.equal(definitions.reviewer.cli, 'kimi')
-  assert.equal(definitions.reviewer.cliModel, 'k3.2-flash')
+  assert.equal(definitions.reviewer.cliModel, 'kimi-code/k3.2-flash')
+  assert.equal(definitions.reviewer.reasoningEffort, 'high')
   assert.equal(definitions.designer.cli, 'minimax')
   assert.equal(definitions.video.cli, 'minimax')
 
@@ -316,7 +318,7 @@ test('roles resolve K3.1 Pro and DeepSeek through DSH and K3.2/MiniMax through C
   assert.equal(roles.reviewer.available, true)
   assert.equal(roles.reviewer.transport, 'cli')
   assert.equal(roles.reviewer.command, 'kimi')
-  assert.equal(roles.reviewer.model, 'k3.2-flash')
+  assert.equal(roles.reviewer.model, 'kimi-code/k3.2-flash')
   assert.equal(roles.reviewer.subagentProvider, cliProviderName('reviewer'))
   assert.equal(roles.designer.transport, 'cli')
   assert.equal(roles.designer.command, 'mcode')
@@ -428,11 +430,69 @@ test('findExecutable and detectCliAgents read PATH, PATHEXT, and standard CLI in
   assert.equal(explicitExtra.kimi.source, 'common')
 })
 
+test('CLI readiness distinguishes installed-but-not-signed-in CLIs and missing Kimi model aliases', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'chllm-cli-ready-'))
+  try {
+    const bin = join(dir, 'bin')
+    mkdirSync(bin, { recursive: true })
+    writeFileSync(join(bin, 'kimi.exe'), '')
+    writeFileSync(join(bin, 'mcode.cmd'), '')
+    const env = { USERPROFILE: dir, PATH: '', PATHEXT: '.EXE;.CMD' }
+    const base = detectCliAgentsWithReadiness({ platform: 'win32', env, exists: existsSync, extraDirs: [bin] })
+    assert.equal(base.kimi.available, true)
+    assert.equal(base.kimi.ready, false)
+    assert.equal(base.kimi.configured, false)
+    assert.match(base.kimi.reason, /kimi login/)
+    assert.equal(base.minimax.available, true)
+    assert.equal(base.minimax.ready, false)
+    assert.match(base.minimax.reason, /mcode login/)
+    let roles = resolveRoles(normalizeRoleDefinitions(), CATALOG, base)
+    assert.equal(roles.reviewer.available, false)
+    assert.match(roles.reviewer.reason, /kimi login/)
+    assert.equal(roles.designer.available, false)
+    assert.match(roles.designer.reason, /mcode login/)
+
+    const kimiHome = join(dir, '.kimi-code')
+    mkdirSync(kimiHome, { recursive: true })
+    writeFileSync(join(kimiHome, 'config.toml'), [
+      'default_model = "kimi-code/k3.2-flash"',
+      '[providers."managed:kimi-code"]',
+      'type = "kimi"',
+      '[models."kimi-code/k3.2-flash"]',
+      'provider = "managed:kimi-code"',
+      'model = "k3.2-flash"',
+    ].join('\n'))
+    mkdirSync(join(dir, '.minimax', 'auth', 'prod'), { recursive: true })
+    const ready = detectCliAgentsWithReadiness({ platform: 'win32', env, exists: existsSync, extraDirs: [bin] })
+    assert.equal(ready.kimi.ready, true)
+    assert.deepEqual(ready.kimi.models, ['kimi-code/k3.2-flash'])
+    assert.equal(ready.minimax.ready, true)
+    roles = resolveRoles(normalizeRoleDefinitions(), CATALOG, ready)
+    assert.equal(roles.reviewer.available, true)
+    assert.equal(roles.designer.available, true)
+
+    writeFileSync(join(kimiHome, 'config.toml'), [
+      'default_model = "kimi-code/k3.1-pro"',
+      '[models."kimi-code/k3.1-pro"]',
+      'provider = "managed:kimi-code"',
+      'model = "k3.1-pro"',
+    ].join('\n'))
+    const wrongAlias = detectCliAgentsWithReadiness({ platform: 'win32', env, exists: existsSync, extraDirs: [bin] })
+    assert.equal(wrongAlias.kimi.ready, true)
+    roles = resolveRoles(normalizeRoleDefinitions(), CATALOG, wrongAlias)
+    assert.equal(roles.reviewer.available, false)
+    assert.match(roles.reviewer.reason, /kimi-code\/k3\.2-flash/)
+    assert.equal(roles.designer.available, true)
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
 test('CLI commands follow the documented non-interactive Kimi and MiniMax invocations', () => {
   const definitions = normalizeRoleDefinitions()
   const kimi = buildCliInvocation(definitions.reviewer, '# 审核任务\n请审核改动。')
   assert.equal(kimi.outputKind, 'kimi-stream-json')
-  assert.deepEqual(kimi.args, ['--model', 'k3.2-flash', '--prompt', '--stdin', '--output-format', 'stream-json'])
+  assert.deepEqual(kimi.args, ['--model', 'kimi-code/k3.2-flash', '--prompt', '--stdin', '--output-format', 'stream-json'])
   assert.equal(kimi.stdin, '# 审核任务\n请审核改动。')
 
   const minimax = buildCliInvocation(definitions.designer, '# 设计任务\n完成页面。')
@@ -503,11 +563,36 @@ test('runCliAgent sends the task through stdin and turns CLI output into a DSH s
   assert.deepEqual(result, { output: [{ type: 'text', text: '最终审核结果' }], stopReason: 'completed' })
   assert.equal(captured.executable, 'C:\\Tools\\kimi.cmd')
   assert.equal(captured.args[0], '--model')
-  assert.equal(captured.args[1], 'k3.2-flash')
+  assert.equal(captured.args[1], 'kimi-code/k3.2-flash')
+  assert.equal(captured.options.env.KIMI_MODEL_THINKING_EFFORT, 'high')
   assert.equal(captured.options.cwd, 'D:\\work')
   assert.equal(captured.options.stdio[0], 'pipe')
   assert.equal(stdin, '请检查这份改动。')
   assert.match(run.id, /^[0-9a-f-]{36}$/)
+
+  // A locally tuned reviewer effort is passed through the CLI's documented env override.
+  let maxCaptured
+  const maxSpec = normalizeRoleDefinitions({ roles: { reviewer: { reasoningEffort: 'max' } } }).reviewer
+  const maxRun = runCliAgent({
+    roleId: 'reviewer',
+    spec: maxSpec,
+    task: '复核一下这份修复。',
+    cwd: 'D:\\work',
+    signal: new AbortController().signal,
+    executable: 'C:\\Tools\\kimi.cmd',
+    spawnCommand: (executable, args, options) => {
+      maxCaptured = { executable, args, options }
+      return createFakeChild({
+        stdout: `${JSON.stringify({ role: 'assistant', content: '复核通过' })}\n`,
+      })
+    },
+    env: { PATH: 'C:\\Tools' },
+    timeoutMs: 5000,
+  })
+  await maxRun.result
+  await maxRun.dispose()
+  assert.equal(maxCaptured.args[1], 'kimi-code/k3.2-flash')
+  assert.equal(maxCaptured.options.env.KIMI_MODEL_THINKING_EFFORT, 'max')
 })
 
 test('runCliAgent maps MiniMax JSON success, process failures, and disposal to subagent outcomes', async () => {
@@ -669,7 +754,7 @@ test('team_delegate sends reviewer and MiniMax tasks to their CLI subagent provi
     { agent, signal },
   )
   assert.deepEqual(reviewer, {
-    kind: 'activation', name: 'reviewer-1', role: 'reviewer', provider: 'kimi-cli', model: 'k3.2-flash',
+    kind: 'activation', name: 'reviewer-1', role: 'reviewer', provider: 'kimi-cli', model: 'kimi-code/k3.2-flash',
   })
   const reviewerRequest = host.starts.at(-1)
   assert.equal(reviewerRequest.provider, cliProviderName('reviewer'))
@@ -731,11 +816,11 @@ test('status endpoint reports DSH routes, CLI roles, local commands, and install
   assert.equal(statusCode, 200)
   assert.equal(body.ok, true)
   assert.equal(body.plugin, '@local/chllm-sota')
-  assert.equal(body.version, '0.6.0')
+  assert.equal(body.version, '0.6.1')
   assert.equal(body.roles.commander.model, 'kimi-k3.1-pro')
   assert.equal(body.roles.executor.model, 'deepseek-flash')
   assert.equal(body.roles.reviewer.transport, 'cli')
-  assert.equal(body.roles.reviewer.model, 'k3.2-flash')
+  assert.equal(body.roles.reviewer.model, 'kimi-code/k3.2-flash')
   assert.equal(body.roles.designer.transport, 'cli')
   assert.equal(body.roles.designer.command, 'mcode')
   assert.equal(body.cli.kimi.available, true)
@@ -968,6 +1053,77 @@ test('workflow catalog endpoint exposes presets, agents and live readiness', asy
   assert.ok(missingStandard.readiness.issues.some((issue) => issue.slot === 'frontend'))
   assert.ok(missingStandard.readiness.issues.some((issue) => issue.slot === 'reviewer'))
   assert.equal(missing.body.agents.find((agent) => agent.id === 'designer').available, false)
+})
+
+test('reasoning effort can be tuned per role, persisted, applied to attached sessions, and reset', async () => {
+  const store = createMemoryWorkflowStore()
+  const host = await createHost({ workflowStore: store })
+  const catalog = await host.workflows()
+  const initialCommander = catalog.body.efforts.roles.find((role) => role.id === 'commander')
+  assert.equal(initialCommander.current, 'max')
+  assert.equal(initialCommander.default, 'max')
+  assert.deepEqual(initialCommander.options, ['low', 'high', 'max'])
+  assert.equal(initialCommander.overridden, false)
+  assert.equal(catalog.body.efforts.hasOverrides, false)
+  assert.equal(catalog.body.agents.find((agent) => agent.id === 'reviewer').reasoningEffort, 'high')
+
+  const baseline = { provider: 'deepseek-account', model: 'deepseek-flash', reasoningEffort: 'high' }
+  const agent = createFakeAgent('session-effort', baseline)
+  host.agents.push(agent)
+  await host.emit('agent/created', { agent, source: 'startup' })
+  await confirmRequirements(agent)
+  assert.deepEqual(agent.selection(), {
+    provider: 'moonshotai-cn', model: 'kimi-k3.1-pro', reasoningEffort: 'max',
+  })
+
+  let response = await host.workflowAction({ action: 'set-effort', roleId: 'commander', effort: 'low' })
+  assert.equal(response.statusCode, 200)
+  assert.equal(response.body.efforts.roles.find((role) => role.id === 'commander').current, 'low')
+  assert.equal(response.body.efforts.roles.find((role) => role.id === 'commander').overridden, true)
+  assert.equal(response.body.efforts.hasOverrides, true)
+  assert.equal(response.body.agents.find((agent) => agent.id === 'commander').reasoningEffort, 'low')
+  assert.deepEqual(agent.selection(), {
+    provider: 'moonshotai-cn', model: 'kimi-k3.1-pro', reasoningEffort: 'low',
+  })
+  assert.equal((await host.status()).body.roles.commander.reasoningEffort, 'low')
+
+  response = await host.workflowAction({ action: 'set-effort', roleId: 'designer', effort: 'xhigh' })
+  assert.equal(response.statusCode, 200)
+  assert.equal(response.body.agents.find((agent) => agent.id === 'designer').reasoningEffort, 'xhigh')
+  assert.equal(response.body.efforts.roles.find((role) => role.id === 'designer').overridden, true)
+  response = await host.workflowAction({ action: 'set-effort', roleId: 'reviewer', effort: 'max' })
+  assert.equal(response.statusCode, 200)
+  assert.equal(response.body.agents.find((agent) => agent.id === 'reviewer').reasoningEffort, 'max')
+  assert.deepEqual(store.snapshot().effortOverrides, { commander: 'low', reviewer: 'max', designer: 'xhigh' })
+
+  let invalid = await host.workflowAction({ action: 'set-effort', roleId: 'commander', effort: 'medium' })
+  assert.equal(invalid.statusCode, 400)
+  assert.equal(invalid.body.error, 'invalid-effort')
+  invalid = await host.workflowAction({ action: 'set-effort', roleId: 'nobody', effort: 'high' })
+  assert.equal(invalid.statusCode, 400)
+  assert.equal(invalid.body.error, 'invalid-role')
+
+  response = await host.workflowAction({ action: 'set-effort', roleId: 'commander', effort: 'max' })
+  assert.equal(response.body.efforts.roles.find((role) => role.id === 'commander').overridden, false)
+  assert.equal(response.body.efforts.roles.find((role) => role.id === 'commander').current, 'max')
+  response = await host.workflowAction({ action: 'set-effort', roleId: 'reviewer', effort: null })
+  assert.equal(response.statusCode, 200)
+  assert.equal(response.body.efforts.roles.find((role) => role.id === 'reviewer').current, 'high')
+  assert.equal(response.body.efforts.roles.find((role) => role.id === 'reviewer').overridden, false)
+  assert.deepEqual(store.snapshot().effortOverrides, { designer: 'xhigh' })
+  host.dispose()
+
+  const reloaded = await createHost({ workflowStore: store })
+  const reloadedCatalog = await reloaded.workflows()
+  assert.equal(reloadedCatalog.body.efforts.roles.find((role) => role.id === 'designer').current, 'xhigh')
+  assert.equal(reloadedCatalog.body.efforts.hasOverrides, true)
+  assert.equal(reloadedCatalog.body.agents.find((agent) => agent.id === 'commander').reasoningEffort, 'max')
+  assert.equal(reloadedCatalog.body.agents.find((agent) => agent.id === 'reviewer').reasoningEffort, 'high')
+  response = await reloaded.workflowAction({ action: 'reset-effort' })
+  assert.equal(response.statusCode, 200)
+  assert.equal(response.body.efforts.hasOverrides, false)
+  assert.equal(response.body.agents.find((agent) => agent.id === 'designer').reasoningEffort, 'high')
+  assert.deepEqual(store.snapshot().effortOverrides, {})
 })
 
 test('workflow API validates drafts, protects built-ins, previews and resets', async () => {
@@ -1493,7 +1649,7 @@ test('CLI Kimi reviewer token usage is read from the CLI wire log and linked to 
     assert.equal(result.stopReason, 'completed')
     const record = activity.list({ kind: 'cli_call' })[0]
     assert.equal(record.role, 'reviewer')
-    assert.equal(record.model, 'k3.2-flash')
+    assert.equal(record.model, 'kimi-code/k3.2-flash')
     assert.equal(record.prompt, task)
     assert.equal(record.status, 'completed')
     assert.equal(record.durationMs, 1250)
@@ -1501,7 +1657,7 @@ test('CLI Kimi reviewer token usage is read from the CLI wire log and linked to 
     assert.equal(record.usage.totalTokens, 169)
     assert.equal(record.usageByModel['kimi-code/k3.2-flash'].inputTokens, 110)
     const summary = activity.summary()
-    assert.equal(summary.byModel.find((row) => row.model === 'k3.2-flash').usage.totalTokens, 169)
+    assert.equal(summary.byModel.find((row) => row.model === 'kimi-code/k3.2-flash').usage.totalTokens, 169)
   } finally {
     rmSync(dir, { recursive: true, force: true })
   }

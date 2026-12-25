@@ -26,7 +26,7 @@ export const RECORDS_PATH = '/plugins/chllm-sota/records'
 export const SESSION_STATUS_PATH = '/plugins/chllm-sota/session-status'
 export const CLI_INSTALL_PATH = '/plugins/chllm-sota/cli/install'
 export const PLUGIN_NAME = '@local/chllm-sota'
-export const PLUGIN_VERSION = '0.6.0'
+export const PLUGIN_VERSION = '0.6.1'
 export const inject = ['llm', 'tools', 'subagents', 'agents']
 
 const DELEGATE_TOOL = 'team_delegate'
@@ -36,6 +36,8 @@ const PROMPT_ORDER = 650
 const WORKFLOW_STORE_VERSION = 1
 const WORKFLOW_PROMPT_LIMIT = 6000
 const execFileAsync = promisify(execFile)
+
+export const DEFAULT_KIMI_CLI_MODEL = 'kimi-code/k3.2-flash'
 
 /**
  * Intended role table. `provider: 'auto'` resolves the configured DSH provider
@@ -58,7 +60,8 @@ export const DEFAULT_ROLES = Object.freeze({
     purpose: '独立审核实现、接口、测试证据和最终交付。',
     transport: 'cli',
     cli: 'kimi',
-    cliModel: 'k3.2-flash',
+    cliModel: DEFAULT_KIMI_CLI_MODEL,
+    reasoningEffort: 'high',
   },
   executor: {
     label: '执行者',
@@ -104,6 +107,7 @@ export const CLI_GUIDES = Object.freeze({
     docsUrl: 'https://www.kimi.ai/zh-hans/help/kimi-code/cli-getting-started',
     install: 'irm https://code.kimi.com/kimi-code/install.ps1 | iex',
     npm: 'npm install -g @moonshot-ai/kimi-code',
+    login: 'kimi login',
     note: 'Windows 首次使用前还需安装 Git for Windows。',
     noteEn: 'On Windows, install Git for Windows before the first run.',
   }),
@@ -113,6 +117,7 @@ export const CLI_GUIDES = Object.freeze({
     docsUrl: 'https://code.minimax.cn/docs/cli/quick-start',
     install: 'irm https://filecdn.minimax.chat/public/install.ps1 | iex',
     npm: 'npm install -g @minimax-ai/code',
+    login: 'mcode login',
     note: '安装后通常需要重新打开终端并登录。',
     noteEn: 'After installing, open a new terminal and sign in.',
   }),
@@ -323,6 +328,19 @@ const CLI_DEFAULT_TIMEOUT_MS = 30 * 60 * 1000
 const CLI_OUTPUT_LIMIT = 16 * 1024 * 1024
 const CLI_STDERR_LIMIT = 8000
 
+/**
+ * Reasoning levels exposed by the tuning panel. Native DSH roles accept the
+ * generic effort names; Kimi Code CLI maps low/high/max; MiniMax M4 advertises
+ * low/medium/high/xhigh/max in its model catalog.
+ */
+export const EFFORT_OPTIONS = Object.freeze({
+  commander: Object.freeze(['low', 'high', 'max']),
+  reviewer: Object.freeze(['low', 'high', 'max']),
+  executor: Object.freeze(['low', 'medium', 'high', 'max']),
+  designer: Object.freeze(['low', 'medium', 'high', 'xhigh', 'max']),
+  video: Object.freeze(['low', 'medium', 'high', 'xhigh', 'max']),
+})
+
 function nonEmptyString(value) {
   return typeof value === 'string' && value.trim() ? value.trim() : undefined
 }
@@ -474,6 +492,142 @@ export function detectCliAgents({
   }
 }
 
+function userHomeDirectory(env) {
+  return nonEmptyString(env.USERPROFILE) || nonEmptyString(env.HOME) || homedir()
+}
+
+function parseKimiConfigAliases(text) {
+  const models = []
+  let defaultModel = null
+  for (const rawLine of String(text || '').split(/\r?\n/)) {
+    const line = rawLine.replace(/#.*$/, '').trim()
+    if (!line) continue
+    const section = line.match(/^\[models\.(?:"([^"]+)"|'([^']+)'|([^\]\s]+))\]$/)
+    if (section) {
+      const alias = section[1] || section[2] || section[3]
+      if (alias && !models.includes(alias)) models.push(alias)
+      continue
+    }
+    const assignment = line.match(/^default_model\s*=\s*["']([^"']+)["']\s*$/)
+    if (assignment) defaultModel = assignment[1]
+  }
+  return { models, defaultModel }
+}
+
+/**
+ * Kimi Code CLI keeps its login-managed providers/models in
+ * ~/.kimi-code/config.toml. Installing the binary alone is not enough: before
+ * `kimi login` the config is empty and `kimi --model ...` fails. Parse only the
+ * alias names/default_model (never credentials) for readiness diagnostics.
+ */
+export function inspectKimiCliConfig({
+  env = process.env,
+  exists = existsSync,
+  readText = (path) => readFileSync(path, 'utf8'),
+} = {}) {
+  const home = nonEmptyString(env.KIMI_CODE_HOME) || join(userHomeDirectory(env), '.kimi-code')
+  const configPath = join(home, 'config.toml')
+  if (!exists(configPath)) {
+    return {
+      configPath,
+      configured: false,
+      defaultModel: null,
+      models: [],
+      reason: 'Kimi Code CLI 已安装，但尚未登录：未找到 CLI 配置文件。请先在终端运行 `kimi login`，再点「重新检测」。',
+    }
+  }
+  let text = ''
+  try {
+    text = readText(configPath)
+  } catch {
+    return {
+      configPath,
+      configured: false,
+      defaultModel: null,
+      models: [],
+      reason: 'Kimi Code CLI 的配置文件存在但无法读取；请检查 config.toml 权限后重新检测。',
+    }
+  }
+  const { models, defaultModel } = parseKimiConfigAliases(text)
+  const configured = Boolean(defaultModel) && models.length > 0
+  return {
+    configPath,
+    configured,
+    defaultModel,
+    models,
+    ...(configured
+      ? {}
+      : { reason: 'Kimi Code CLI 已安装，但尚未登录或尚未配置模型：请先在终端运行 `kimi login`（完成后 config.toml 会有 default_model 与模型别名），再点「重新检测」。' }),
+  }
+}
+
+/**
+ * MiniMax CLI stores its login/config under ~/.minimax (or a legacy
+ * ~/.minimax-code profile). Its auth directory or config.yaml is created by
+ * `mcode login`; without either, a fresh binary cannot run a workflow worker.
+ */
+export function inspectMinimaxCliConfig({
+  env = process.env,
+  exists = existsSync,
+} = {}) {
+  const home = userHomeDirectory(env)
+  const roots = [
+    nonEmptyString(env.MINIMAX_HOME) || join(home, '.minimax'),
+    join(home, '.minimax-code'),
+  ]
+  for (const root of roots) {
+    const authDir = join(root, 'auth')
+    const configPath = join(root, 'config.yaml')
+    if (exists(authDir) || exists(configPath)) {
+      return { configured: true, configPath, authDir }
+    }
+  }
+  return {
+    configured: false,
+    configPath: join(roots[0], 'config.yaml'),
+    authDir: join(roots[0], 'auth'),
+    reason: 'MiniMax Code CLI 已安装，但尚未登录或未配置模型：请先在终端运行 `mcode login`（或导入可用 provider），再点「重新检测」。',
+  }
+}
+
+/**
+ * Runtime CLI discovery: command lookup plus login/model readiness for the two
+ * CLI agents. Tests and embedders can inject `detectCliAgents` to bypass local
+ * CLI state; the legacy `detectCliAgents` export keeps its path-only shape.
+ */
+export function detectCliAgentsWithReadiness({
+  platform = process.platform,
+  env = process.env,
+  exists = existsSync,
+  extraDirs,
+  readText,
+} = {}) {
+  const cli = detectCliAgents({ platform, env, exists, extraDirs })
+  if (cli.kimi && cli.kimi.available) {
+    const state = inspectKimiCliConfig({ env, exists, ...(readText ? { readText } : {}) })
+    cli.kimi = {
+      ...cli.kimi,
+      ready: state.configured === true,
+      configured: state.configured === true,
+      configPath: state.configPath,
+      defaultModel: state.defaultModel,
+      models: state.models,
+      ...(state.configured ? {} : { reason: state.reason }),
+    }
+  }
+  if (cli.minimax && cli.minimax.available) {
+    const state = inspectMinimaxCliConfig({ env, exists })
+    cli.minimax = {
+      ...cli.minimax,
+      ready: state.configured === true,
+      configured: state.configured === true,
+      configPath: state.configPath,
+      ...(state.configured ? {} : { reason: state.reason }),
+    }
+  }
+  return cli
+}
+
 /** Merge optional plugin config over the built-in role table. */
 export function normalizeRoleDefinitions(rawConfig = {}) {
   const rawRoles = rawConfig && typeof rawConfig === 'object' && rawConfig.roles && typeof rawConfig.roles === 'object'
@@ -521,6 +675,30 @@ export function normalizeRoleDefinitions(rawConfig = {}) {
     roles[id] = merged
   }
   return roles
+}
+
+function effortAllowed(roleId, effort) {
+  return Boolean(nonEmptyString(effort) && (EFFORT_OPTIONS[roleId] || []).includes(effort))
+}
+
+function normalizeEffortOverrides(raw, baseEfforts = {}) {
+  const result = {}
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return result
+  for (const roleId of Object.keys(DEFAULT_ROLES)) {
+    const value = raw[roleId]
+    if (!effortAllowed(roleId, value) || value === baseEfforts[roleId]) continue
+    result[roleId] = value
+  }
+  return result
+}
+
+function applyEffortOverrides(definitions, overrides = {}, baseEfforts = {}) {
+  for (const roleId of Object.keys(DEFAULT_ROLES)) {
+    if (!definitions[roleId]) continue
+    const value = overrides[roleId] || baseEfforts[roleId]
+    if (value) definitions[roleId].reasoningEffort = value
+    else delete definitions[roleId].reasoningEffort
+  }
 }
 
 function workflowText(value, field, limit) {
@@ -775,34 +953,15 @@ function resolveCliRole(id, spec, cli) {
   const providerName = spec.cli === 'kimi' ? 'Kimi Code CLI' : 'MiniMax Code CLI'
   const provider = spec.cli === 'kimi' ? 'kimi-cli' : 'minimax-cli'
   const model = spec.cli === 'kimi'
-    ? (spec.cliModel || 'k3.2-flash')
+    ? (spec.cliModel || DEFAULT_KIMI_CLI_MODEL)
     : (spec.cliModel || 'cli-default')
   const modelName = spec.cli === 'kimi'
-    ? (model === 'k3.2-flash' ? 'Kimi K3.2 Flash (CLI)' : `Kimi CLI · ${model}`)
+    ? ((model === 'k3.2-flash' || model === DEFAULT_KIMI_CLI_MODEL) ? 'Kimi K3.2 Flash (CLI)' : `Kimi CLI · ${model}`)
     : (spec.cliModel || 'MiniMax Code CLI')
-  if (detection && detection.available) {
-    return {
-      id,
-      label: spec.label,
-      purpose: spec.purpose,
-      available: true,
-      transport: 'cli',
-      cli: spec.cli,
-      command,
-      executable: detection.path || command,
-      provider,
-      providerName,
-      model,
-      modelName,
-      subagentProvider: cliProviderName(id),
-      reasoningEffort: spec.reasoningEffort,
-    }
-  }
-  return {
+  const base = {
     id,
     label: spec.label,
     purpose: spec.purpose,
-    available: false,
     transport: 'cli',
     cli: spec.cli,
     command,
@@ -813,6 +972,25 @@ function resolveCliRole(id, spec, cli) {
     modelName,
     subagentProvider: cliProviderName(id),
     reasoningEffort: spec.reasoningEffort,
+  }
+  if (detection && detection.available) {
+    let reason
+    if (detection.ready === false || detection.configured === false) {
+      reason = detection.reason || (
+        spec.cli === 'kimi'
+          ? 'Kimi Code CLI 已安装，但尚未登录或尚未配置模型：请先在终端运行 `kimi login`，再点「重新检测」。'
+          : 'MiniMax Code CLI 已安装，但尚未登录或尚未配置模型：请先在终端运行 `mcode login`，再点「重新检测」。'
+      )
+    } else if (spec.cli === 'kimi' && Array.isArray(detection.models) && detection.models.length > 0
+      && !detection.models.includes(model)) {
+      reason = `Kimi Code CLI 已配置，但没有模型别名 ${model}。请运行 kimi 并用 /model 确认，或在插件配置里修改 reviewer.cliModel（当前 CLI 登录后的别名形如 kimi-code/k3.2-flash）。`
+    }
+    if (!reason) return { ...base, available: true, executable: detection.path || command }
+    return { ...base, available: false, reason }
+  }
+  return {
+    ...base,
+    available: false,
     reason: `未找到 ${providerName}：请安装对应的命令行 Agent（${command}）；桌面客户端不能替代 CLI，确认 ${command} --version 可用后点「重新检测」。`,
   }
 }
@@ -939,7 +1117,8 @@ function agentRoutingText(agentId, role) {
   if (!role.available) return `未就绪：${role.reason || '模型路由或 CLI 未就绪'}`
   if (role.transport === 'cli') {
     const command = role.command || role.cli || 'CLI'
-    return `${role.providerName || 'CLI Agent'} · ${command}`
+    const effort = role.reasoningEffort ? ` · ${role.reasoningEffort}` : ''
+    return `${role.providerName || 'CLI Agent'} · ${command}${effort}`
   }
   const effort = role.reasoningEffort ? ` · ${role.reasoningEffort}` : ''
   return `${role.providerName || role.provider || 'DSH'} / ${role.modelName || role.model || 'unknown'}${effort}`
@@ -1106,6 +1285,7 @@ export function buildWorkflowAgentCatalog(agentRoles = {}) {
       model: role.model || null,
       modelName: role.modelName || role.model || null,
       command: role.command || null,
+      reasoningEffort: role.reasoningEffort || null,
       available: role.available === true,
       reason: role.available ? null : (role.reason || '模型路由或 CLI 未就绪。'),
     }
@@ -1453,7 +1633,7 @@ export function buildCliInvocation(spec, task) {
       outputKind: 'kimi-stream-json',
       stdin: String(task ?? ''),
       args: [
-        '--model', spec.cliModel || 'k3.2-flash',
+        '--model', spec.cliModel || DEFAULT_KIMI_CLI_MODEL,
         '--prompt', '--stdin',
         '--output-format', 'stream-json',
       ],
@@ -1634,7 +1814,7 @@ export function runCliAgent({
   const id = randomUUID()
   const cliName = spec.cli === 'kimi' ? 'Kimi Code CLI' : 'MiniMax Code CLI'
   const initialModel = spec.cli === 'kimi'
-    ? (spec.cliModel || 'k3.2-flash')
+    ? (spec.cliModel || DEFAULT_KIMI_CLI_MODEL)
     : (spec.cliModel || 'cli-default')
   const record = ledger
     ? ledger.startRecord({
@@ -1672,7 +1852,13 @@ export function runCliAgent({
   try {
     child = spawnCommand(executable, invocation.args, {
       cwd,
-      env: { ...env, NO_COLOR: '1' },
+      env: {
+        ...env,
+        NO_COLOR: '1',
+        ...(spec.cli === 'kimi' && nonEmptyString(spec.reasoningEffort)
+          ? { KIMI_MODEL_THINKING_EFFORT: spec.reasoningEffort }
+          : {}),
+      },
       stdio: ['pipe', 'pipe', 'pipe'],
       windowsHide: true,
     })
@@ -2358,7 +2544,7 @@ export async function detectLocalEnvironment({
   env = process.env,
   exists = existsSync,
 } = {}) {
-  const cli = detectCliAgents({ platform, env, exists })
+  const cli = detectCliAgentsWithReadiness({ platform, env, exists })
   if (platform !== 'win32') {
     return {
       platform,
@@ -2740,12 +2926,16 @@ export async function installManagedCliTools({
  */
 export async function apply(ctx, rawConfig = {}, options = {}) {
   const definitions = normalizeRoleDefinitions(rawConfig)
+  const baseEfforts = {}
+  for (const roleId of Object.keys(DEFAULT_ROLES)) {
+    baseEfforts[roleId] = definitions[roleId]?.reasoningEffort
+  }
   const detectEnvironment = typeof options.detectLocalEnvironment === 'function'
     ? options.detectLocalEnvironment
     : detectLocalEnvironment
   const detectCli = typeof options.detectCliAgents === 'function'
     ? options.detectCliAgents
-    : detectCliAgents
+    : detectCliAgentsWithReadiness
   const workflowStore = options.workflowStore === false
     ? null
     : (options.workflowStore || createFileWorkflowStore(defaultWorkflowStorePath()))
@@ -2761,6 +2951,7 @@ export async function apply(ctx, rawConfig = {}, options = {}) {
     activeWorkflowId: DEFAULT_WORKFLOW_ID,
     activeWorkflow: BUILTIN_WORKFLOWS.find((workflow) => workflow.id === DEFAULT_WORKFLOW_ID),
     sessionStates: {},
+    effortOverrides: {},
     workflowStore,
     log: undefined,
     persistSession: undefined,
@@ -2787,6 +2978,8 @@ export async function apply(ctx, rawConfig = {}, options = {}) {
         const storedActive = nonEmptyString(stored.activeWorkflowId)
         if (storedActive && state.workflows.has(storedActive)) state.activeWorkflowId = storedActive
         state.sessionStates = normalizeWorkflowSessions(stored.sessions, definitions)
+        state.effortOverrides = normalizeEffortOverrides(stored.effortOverrides, baseEfforts)
+        applyEffortOverrides(definitions, state.effortOverrides, baseEfforts)
         if (stored.version !== undefined && stored.version !== WORKFLOW_STORE_VERSION) {
           log('warn', `workflow state version ${String(stored.version)} read as version ${WORKFLOW_STORE_VERSION}.`)
         }
@@ -2919,6 +3112,7 @@ export async function apply(ctx, rawConfig = {}, options = {}) {
       activeWorkflowId: state.activeWorkflowId,
       customWorkflows: state.customWorkflows,
       sessions: state.sessionStates,
+      effortOverrides: state.effortOverrides,
     }))
   }
   function queuePersist() {
@@ -2959,6 +3153,19 @@ export async function apply(ctx, rawConfig = {}, options = {}) {
     return id
   }
 
+  function effortCatalogPayload() {
+    return {
+      hasOverrides: Object.keys(state.effortOverrides).length > 0,
+      roles: Object.keys(DEFAULT_ROLES).map((roleId) => ({
+        id: roleId,
+        current: definitions[roleId]?.reasoningEffort || null,
+        default: baseEfforts[roleId] || null,
+        options: [...(EFFORT_OPTIONS[roleId] || [])],
+        overridden: Object.prototype.hasOwnProperty.call(state.effortOverrides, roleId),
+      })),
+    }
+  }
+
   function workflowCatalogPayload() {
     return {
       ok: true,
@@ -2972,6 +3179,7 @@ export async function apply(ctx, rawConfig = {}, options = {}) {
         readiness: workflowReadiness(workflow, state.roles),
       })),
       agents: buildWorkflowAgentCatalog(state.roles),
+      efforts: effortCatalogPayload(),
       slots: buildWorkflowSlotCatalog(),
       cli: state.cli,
       integrations: inspectIntegrations(ctx.tools),
@@ -2984,11 +3192,62 @@ export async function apply(ctx, rawConfig = {}, options = {}) {
 
   async function handleWorkflowAction(body) {
     const action = nonEmptyString(body && body.action)
-    if (!['apply', 'save', 'delete', 'reset', 'preview'].includes(action)) {
+    if (!['apply', 'save', 'delete', 'reset', 'preview', 'set-effort', 'reset-effort'].includes(action)) {
       return workflowFailure(400, 'unknown-action', '未知的工作流操作。')
     }
     if (action !== 'preview') {
       try { await state.refresh() } catch (error) { log('warn', 'workflow catalog refresh failed:', readableError(error)) }
+    }
+
+    if (action === 'set-effort' || action === 'reset-effort') {
+      const previousOverrides = { ...state.effortOverrides }
+      const previousEfforts = {}
+      for (const id of Object.keys(definitions)) previousEfforts[id] = definitions[id].reasoningEffort
+      let nextOverrides = { ...state.effortOverrides }
+      let roleId = null
+      let effort = null
+      if (action === 'set-effort') {
+        roleId = nonEmptyString(body && body.roleId)
+        if (!roleId || !definitions[roleId] || !Object.prototype.hasOwnProperty.call(DEFAULT_ROLES, roleId)) {
+          return workflowFailure(400, 'invalid-role', `未知的模型角色：${roleId || '未指定'}。`)
+        }
+        const raw = body.effort
+        if (raw === null || raw === undefined || raw === '' || raw === 'default') {
+          delete nextOverrides[roleId]
+        } else {
+          const value = nonEmptyString(raw)
+          if (!effortAllowed(roleId, value)) {
+            return workflowFailure(400, 'invalid-effort', `角色 ${roleId} 不支持思考强度 ${String(raw)}；可选：${(EFFORT_OPTIONS[roleId] || []).join(' / ') || '无'}。`)
+          }
+          effort = value
+          if (value === baseEfforts[roleId]) delete nextOverrides[roleId]
+          else nextOverrides[roleId] = value
+        }
+      } else {
+        nextOverrides = {}
+      }
+      state.effortOverrides = nextOverrides
+      applyEffortOverrides(definitions, state.effortOverrides, baseEfforts)
+      try {
+        await state.refresh()
+        await queuePersist()
+      } catch (error) {
+        state.effortOverrides = previousOverrides
+        for (const id of Object.keys(previousEfforts)) {
+          if (definitions[id]) definitions[id].reasoningEffort = previousEfforts[id]
+        }
+        try { await state.refresh() } catch {}
+        return workflowFailure(500, 'effort-save-failed', `保存思考强度失败：${readableError(error)}`)
+      }
+      syncManagedRoutesToEffort()
+      return {
+        statusCode: 200,
+        payload: {
+          ...workflowCatalogPayload(),
+          action,
+          ...(roleId ? { roleId, effort } : {}),
+        },
+      }
     }
 
     if (action === 'preview') {
@@ -3176,6 +3435,52 @@ export async function apply(ctx, rawConfig = {}, options = {}) {
   }
 
   const managed = new Map()
+
+  /**
+   * Apply a newly selected reasoning effort to already-attached root Sessions
+   * on their next step. Only selections still owned by the plugin are changed;
+   * a model the user picked manually is left alone.
+   */
+  function syncManagedRoutesToEffort() {
+    if (!managed.size) return
+    let agents = []
+    try {
+      agents = ctx.agents && typeof ctx.agents.list === 'function' ? ctx.agents.list() : []
+    } catch {
+      agents = []
+    }
+    const byId = new Map()
+    for (const agent of agents) {
+      if (agent && agent.id) byId.set(agent.id, agent)
+    }
+    for (const entry of managed.values()) {
+      const agent = byId.get(entry.agentId)
+      if (!agent || !agent.model || typeof agent.model.select !== 'function') continue
+      const roleId = entry.phase === 'requirements'
+        ? workflowRequirementsAgentId(entry.workflow)
+        : entry.workflow && entry.workflow.manager
+      const role = roleId ? state.roles[roleId] : null
+      if (!role || !role.available || role.transport !== 'dsh') continue
+      const next = routeSelection(role)
+      let current
+      try {
+        current = agent.model.current()
+      } catch {
+        continue
+      }
+      if (sameRoute(current, next)) {
+        entry.route = next
+        continue
+      }
+      if (!sameRoute(current, entry.route)) continue
+      try {
+        agent.model.select(next)
+        entry.route = next
+      } catch (error) {
+        log('warn', 'could not apply new reasoning effort:', readableError(error))
+      }
+    }
+  }
 
   function sessionIdOf(agent) {
     return (agent.session && agent.session.header && agent.session.header.id) || agent.id

@@ -96,6 +96,11 @@ window.__ModuleLoader__.load({
         initNotInstalled: "未安装",
         initCliAvailable: "已安装 · 命令可用",
         initCliNotAvailable: "未找到命令",
+        initCliNotReady: "已安装 · 待登录 / 配置",
+        initCliNotReadyDetail: "CLI 已安装，但还没有登录或配置可用模型。",
+        initCliLoginTitle: "完成 {name} 登录",
+        initCliLoginHint: "CLI 已安装，但尚未登录或尚未配置模型。请在终端运行下面的命令；完成后点「重新检测」。",
+        initInstallIncompleteHint: "CLI 已安装但尚未就绪；可先按下方提示登录，或重新下载修复（不会修改系统 PATH）。",
         initMissingNote: "还有项目未就绪；下方区分桌面客户端、工作流 CLI 与 DSH 模型路由，并给出安装或修复提示。",
         initReadyNote: "桌面客户端、工作流 CLI 与 DSH 模型路由均已就绪。",
         initLayersNote: "桌面客户端供手动使用；工作流里的 Kimi K3.2 审核与 MiniMax 前端 / 视频调用的是命令行 Agent。两者是两套入口，客户端已安装不等于 CLI 就绪。",
@@ -108,6 +113,7 @@ window.__ModuleLoader__.load({
         initCliInstallHint: "在 PowerShell 运行下面任一命令，完成后点「重新检测」：",
         initCliInstallNpm: "或 npm 全局安装：",
         initCliDocs: "打开官方安装文档",
+        initCliDocsGeneric: "打开官方文档",
         initCliSearchScope: "已搜索 PATH 及 {count} 个常见 CLI 安装位置（npm 全局、官方安装目录等）。",
         initCliStillMissingHint: "如果已经安装仍然找不到：请确认新终端里 “{command} --version” 可以运行，把所在目录加入 PATH，或重启 DSH 后再试。",
         initModelRouteDetail: "{providerName} / {modelName}（{provider} / {model}）",
@@ -197,6 +203,11 @@ window.__ModuleLoader__.load({
         initNotInstalled: "Not installed",
         initCliAvailable: "Installed · command available",
         initCliNotAvailable: "Command not found",
+        initCliNotReady: "Installed · sign-in needed",
+        initCliNotReadyDetail: "The CLI is installed but has not signed in or configured a usable model yet.",
+        initCliLoginTitle: "Finish signing in to {name}",
+        initCliLoginHint: "The CLI is installed but is not signed in or configured yet. Run the command below in a terminal, then click Re-check.",
+        initInstallIncompleteHint: "The CLIs are installed but not ready yet. Follow the sign-in step below, or reinstall to repair them; system PATH is unchanged.",
         initMissingNote: "Some items are not ready. The diagnostics below separate desktop clients, workflow CLIs, and DSH model routes, with next steps.",
         initReadyNote: "Desktop clients, workflow CLIs, and DSH model routes are all ready.",
         initLayersNote: "Desktop apps are for interactive use; workflow review and MiniMax frontend/video run through separate CLI agents. An installed client does not make the CLI available.",
@@ -209,6 +220,7 @@ window.__ModuleLoader__.load({
         initCliInstallHint: "Run either command in PowerShell, then click Re-check:",
         initCliInstallNpm: "or install via npm:",
         initCliDocs: "Open official install guide",
+        initCliDocsGeneric: "Open official docs",
         initCliSearchScope: "Searched PATH and {count} standard CLI locations (npm global, official install dirs, …).",
         initCliStillMissingHint: "Still missing after installing? Confirm “{command} --version” works in a new terminal, add its folder to PATH, or restart DSH and try again.",
         initModelRouteDetail: "{providerName} / {modelName} ({provider} / {model})",
@@ -298,6 +310,21 @@ window.__ModuleLoader__.load({
         "workflow.starting": "准备新对话…",
         "workflow.startFallback": "已应用，请点击 DSH 的「新会话」开始。",
         "workflow.scopeNote": "切换工作流会作用于还没开始的新会话；已经开始的项目会保留它们原来的工作组。",
+        "workflow.effortTitle": "模型思考强度",
+        "workflow.effortDesc": "按角色调整推理档位，修改会立即保存并用于后续调用；不同模型的可选档位不同。",
+        "workflow.effortHint": "总指挥 / 执行者走 DSH 原生 reasoningEffort；审核经 KIMI_MODEL_THINKING_EFFORT 传入 Kimi CLI；前端 / 视频经 mcode --effort 传入。正在执行的请求不会被中断，下一次请求或新派发使用新档位。",
+        "workflow.effortUpdated": "已把 {model} 的思考强度设为 {effort}。",
+        "workflow.effortReset": "恢复默认强度",
+        "workflow.effortResetDone": "已恢复全部默认思考强度。",
+        "workflow.effortCustom": "已自定义",
+        "workflow.effortUnused": "本工作流未使用",
+        "workflow.effortAria": "调整 {model} 的思考强度",
+        "workflow.effortControl": "强度",
+        "workflow.effort.low": "低 · low",
+        "workflow.effort.medium": "中 · medium",
+        "workflow.effort.high": "高 · high",
+        "workflow.effort.xhigh": "极高 · xhigh",
+        "workflow.effort.max": "最高 · max",
         "workflow.editHint": "修改会先在本地预览，只有保存后才会生效。",
         "workflow.nameLabel": "工作流名称",
         "workflow.namePlaceholder": "给这套工作流起个名字",
@@ -410,6 +437,21 @@ window.__ModuleLoader__.load({
         "workflow.starting": "Opening new chat…",
         "workflow.startFallback": "Applied. Click New session in DSH to start.",
         "workflow.scopeNote": "Switching applies to new sessions that have not started; sessions already underway keep their workflow.",
+        "workflow.effortTitle": "Model reasoning effort",
+        "workflow.effortDesc": "Tune reasoning strength per agent. Changes save immediately and apply to subsequent calls; available levels depend on the model.",
+        "workflow.effortHint": "Commander / executor use native DSH reasoningEffort; reviewer passes KIMI_MODEL_THINKING_EFFORT to Kimi CLI; frontend / video pass mcode --effort. In-flight requests are not interrupted; the next request or dispatch uses the new level.",
+        "workflow.effortUpdated": "Set {model} reasoning effort to {effort}.",
+        "workflow.effortReset": "Reset to defaults",
+        "workflow.effortResetDone": "All reasoning efforts reset to defaults.",
+        "workflow.effortCustom": "Custom",
+        "workflow.effortUnused": "Not used here",
+        "workflow.effortAria": "Adjust reasoning effort for {model}",
+        "workflow.effortControl": "Effort",
+        "workflow.effort.low": "Low · low",
+        "workflow.effort.medium": "Medium · medium",
+        "workflow.effort.high": "High · high",
+        "workflow.effort.xhigh": "Extra high · xhigh",
+        "workflow.effort.max": "Max · max",
         "workflow.editHint": "Changes preview locally; nothing is saved until you save.",
         "workflow.nameLabel": "Workflow name",
         "workflow.namePlaceholder": "Name this workflow",
@@ -1553,6 +1595,10 @@ window.__ModuleLoader__.load({
         border-color: color-mix(in srgb, #ef4444 24%, var(--p-line));
       }
 
+      .chllm-sota-init-row.is-warn {
+        border-color: color-mix(in srgb, #f59e0b 32%, var(--p-line));
+      }
+
       .chllm-sota-init-row-head {
         display: flex;
         flex-wrap: wrap;
@@ -1574,6 +1620,11 @@ window.__ModuleLoader__.load({
       .chllm-sota-init-row.is-missing .chllm-sota-check-dot {
         background: #ef4444;
         box-shadow: 0 0 0 3px rgba(239, 68, 68, 0.14);
+      }
+
+      .chllm-sota-init-row.is-warn .chllm-sota-check-dot {
+        background: #f59e0b;
+        box-shadow: 0 0 0 3px rgba(245, 158, 11, 0.15);
       }
 
       .chllm-sota-init-row-label {
@@ -1599,6 +1650,10 @@ window.__ModuleLoader__.load({
 
       .chllm-sota-init-row.is-missing .chllm-sota-init-row-value {
         color: #b91c1c;
+      }
+
+      .chllm-sota-init-row.is-warn .chllm-sota-init-row-value {
+        color: #b45309;
       }
 
       .chllm-sota-init-row-detail {
@@ -1903,6 +1958,10 @@ window.__ModuleLoader__.load({
 
         .chllm-sota-init-row.is-missing .chllm-sota-init-row-value {
           color: #fca5a5;
+        }
+
+        .chllm-sota-init-row.is-warn .chllm-sota-init-row-value {
+          color: #fcd34d;
         }
 
         .chllm-sota-config-issues {
@@ -3406,6 +3465,194 @@ window.__ModuleLoader__.load({
         display: inline-flex;
         flex: none;
         color: var(--p-accent);
+      }
+
+      .chllm-sota-workflow .wf-effort-panel {
+        display: flex;
+        flex-direction: column;
+        gap: 9px;
+        margin: 10px 0 14px;
+        padding: 12px 13px;
+        background: color-mix(in srgb, var(--p-accent) 3%, var(--p-card));
+        border: 1px solid var(--p-line);
+        border-radius: 14px;
+      }
+
+      .chllm-sota-workflow .wf-effort-head {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: flex-start;
+        justify-content: space-between;
+        gap: 6px 12px;
+      }
+
+      .chllm-sota-workflow .wf-effort-title {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        margin: 0;
+        color: var(--p-text);
+        font-size: 12.5px;
+        font-weight: 700;
+        line-height: 1.5;
+      }
+
+      .chllm-sota-workflow .wf-effort-title svg {
+        flex: none;
+        color: var(--p-accent);
+      }
+
+      .chllm-sota-workflow .wf-effort-desc {
+        margin: 4px 0 0;
+        color: var(--p-muted);
+        font-size: 11px;
+        line-height: 1.65;
+      }
+
+      .chllm-sota-workflow .wf-effort-grid {
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(250px, 1fr));
+        gap: 7px;
+      }
+
+      .chllm-sota-workflow .wf-effort-row {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 7px 8px;
+        min-width: 0;
+        padding: 8px 9px;
+        background: var(--p-card);
+        border: 1px solid var(--p-line);
+        border-radius: 11px;
+      }
+
+      .chllm-sota-workflow .wf-effort-row.is-unused {
+        background: color-mix(in srgb, var(--p-muted) 4%, var(--p-card));
+      }
+
+      .chllm-sota-workflow .wf-effort-copy {
+        flex: 1 1 100px;
+        min-width: 0;
+      }
+
+      .chllm-sota-workflow .wf-effort-name-line {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 4px 5px;
+      }
+
+      .chllm-sota-workflow .wf-effort-name {
+        color: var(--p-text);
+        font-size: 11.5px;
+        font-weight: 700;
+        line-height: 1.45;
+      }
+
+      .chllm-sota-workflow .wf-effort-model {
+        margin-top: 1px;
+        color: var(--p-muted);
+        font-size: 10px;
+        line-height: 1.5;
+        overflow-wrap: anywhere;
+      }
+
+      .chllm-sota-workflow .wf-effort-control {
+        display: inline-flex;
+        flex: none;
+        align-items: center;
+        gap: 5px;
+        margin-left: auto;
+      }
+
+      .chllm-sota-workflow .wf-effort-control-label {
+        color: var(--p-muted);
+        font-size: 10px;
+        white-space: nowrap;
+      }
+
+      .chllm-sota-workflow .wf-effort-select {
+        height: 28px;
+        max-width: 130px;
+        padding: 0 5px;
+        color: var(--p-text);
+        font: inherit;
+        font-size: 11px;
+        cursor: pointer;
+        background: var(--p-bg);
+        border: 1px solid var(--p-line);
+        border-radius: 8px;
+      }
+
+      .chllm-sota-workflow .wf-effort-select:disabled {
+        cursor: default;
+        opacity: 0.6;
+      }
+
+      .chllm-sota-workflow .wf-effort-select:focus-visible {
+        outline: 2px solid var(--p-accent);
+        outline-offset: 2px;
+      }
+
+      .chllm-sota-workflow .wf-effort-tag {
+        display: inline-flex;
+        flex: none;
+        align-items: center;
+        padding: 0 5px;
+        color: var(--p-accent);
+        font-size: 9px;
+        font-weight: 700;
+        line-height: 1.7;
+        white-space: nowrap;
+        background: var(--wf-chip-bg);
+        border: 1px solid var(--wf-chip-border);
+        border-radius: 999px;
+      }
+
+      .chllm-sota-workflow .wf-effort-custom-tag,
+      .chllm-sota-workflow .wf-effort-unused-tag {
+        display: inline-flex;
+        flex: none;
+        align-items: center;
+        padding: 0 5px;
+        font-size: 8.5px;
+        font-weight: 700;
+        line-height: 1.65;
+        white-space: nowrap;
+        border-radius: 999px;
+      }
+
+      .chllm-sota-workflow .wf-effort-custom-tag {
+        color: #0f766e;
+        background: color-mix(in srgb, #0d9488 10%, transparent);
+        border: 1px solid color-mix(in srgb, #0d9488 25%, transparent);
+      }
+
+      .chllm-sota-workflow .wf-effort-unused-tag {
+        color: var(--p-muted);
+        background: color-mix(in srgb, var(--p-muted) 9%, transparent);
+        border: 1px solid var(--p-line);
+      }
+
+      .chllm-sota-workflow .wf-effort-hint {
+        margin: 0;
+        color: var(--p-muted);
+        font-size: 10px;
+        line-height: 1.6;
+      }
+
+      .chllm-sota-workflow .wf-effort-panel .wf-link-btn:disabled {
+        cursor: default;
+        opacity: 0.55;
+      }
+
+      @media (prefers-color-scheme: dark) {
+        .chllm-sota-workflow .wf-effort-custom-tag {
+          color: #99f6e4;
+          background: color-mix(in srgb, #0d9488 22%, transparent);
+          border-color: color-mix(in srgb, #5eead4 32%, transparent);
+        }
       }
 
       .chllm-sota-workflow .wf-scope-note {
@@ -5992,14 +6239,21 @@ window.__ModuleLoader__.load({
         { id: "minimax", label: "initCliMinimax" }
       ].map((agent) => {
         const check = cli[agent.id] || {};
-        const available = check.available === true;
+        const installed = check.available === true;
+        const available = installed && check.ready !== false && check.configured !== false;
+        const notReadyReason = installed && !available
+          ? (check.reason || tx("initCliNotReadyDetail"))
+          : null;
         return {
           id: agent.id,
           label: agent.label,
+          installed,
           available,
-          value: available ? "initCliAvailable" : "initCliNotAvailable",
-          status: available ? "is-ok" : "is-missing",
-          detail: available && check.path ? wfFormat(tx("initCliLocation"), { path: check.path }) : null,
+          value: available ? "initCliAvailable" : installed ? "initCliNotReady" : "initCliNotAvailable",
+          status: available ? "is-ok" : installed ? "is-warn" : "is-missing",
+          detail: available && check.path
+            ? wfFormat(tx("initCliLocation"), { path: check.path })
+            : notReadyReason,
           guide: guides[agent.id] || null
         };
       });
@@ -6032,8 +6286,9 @@ window.__ModuleLoader__.load({
         });
       const allRows = [...clientRows, ...cliRows, ...modelRows];
       const missing = allRows.some((row) => row.status !== "is-ok");
-      const missingCli = cliRows.filter((row) => !row.available && row.guide);
-      const missingCliCommands = cliRows.filter((row) => !row.available).map((row) => row.id === "kimi" ? "kimi" : "mcode");
+      const missingCli = cliRows.filter((row) => !row.installed && row.guide);
+      const unreadyCli = cliRows.filter((row) => row.installed && !row.available);
+      const missingCliCommands = missingCli.map((row) => row.id === "kimi" ? "kimi" : "mcode");
       const [installJob, setInstallJob] = React.useState(null);
       const [installError, setInstallError] = React.useState(null);
       const installBusy = Boolean(installJob && installJob.status === "running");
@@ -6229,6 +6484,7 @@ window.__ModuleLoader__.load({
 
       function renderInstallBar() {
         const allReady = missingCli.length === 0;
+        const hasUnready = unreadyCli.length > 0;
         const retrying = !allReady && installJob && installJob.status === "failed";
         const label = installBusy
           ? "initInstallRunningShort"
@@ -6247,7 +6503,9 @@ window.__ModuleLoader__.load({
               "div",
               { className: "chllm-sota-init-install-copy" },
               h("strong", null, tx("initInstallTitle")),
-              h("p", null, allReady ? tx("initInstallForceHint") : tx("initInstallHint"))
+              h("p", null, allReady
+                ? (hasUnready ? tx("initInstallIncompleteHint") : tx("initInstallForceHint"))
+                : tx("initInstallHint"))
             ),
             h(
               "button",
@@ -6347,6 +6605,35 @@ window.__ModuleLoader__.load({
                 })
               )
             : null,
+          unreadyCli.length
+            ? h(
+                "div",
+                { className: "chllm-sota-init-guides chllm-sota-init-login-guides" },
+                unreadyCli.map((row) => {
+                  const guide = row.guide || {};
+                  const command = guide.login || (row.id === "kimi" ? "kimi login" : "mcode login");
+                  return h(
+                    "div",
+                    { key: "login:" + row.id, className: "chllm-sota-init-guide chllm-sota-init-login-guide" },
+                    h("strong", null, wfFormat(tx("initCliLoginTitle"), { name: guide.name || row.label })),
+                    h("p", null, tx("initCliLoginHint")),
+                    h("pre", { className: "chllm-sota-init-command" }, command),
+                    guide.docsUrl
+                      ? h(
+                          "a",
+                          {
+                            className: "chllm-sota-init-guide-link",
+                            href: guide.docsUrl,
+                            target: "_blank",
+                            rel: "noreferrer"
+                          },
+                          tx("initCliDocsGeneric")
+                        )
+                      : null
+                  );
+                })
+              )
+            : null,
           renderInstallBar(),
           renderInstallJob(),
           renderSection("models", tx("initSectionModels"), modelRows, modelRows.length ? tx("initModelSectionHint") : null),
@@ -6420,6 +6707,13 @@ window.__ModuleLoader__.load({
       return String(template == null ? "" : template).replace(/\{(\w+)\}/g, (match, key) =>
         Object.prototype.hasOwnProperty.call(values, key) ? String(values[key]) : match
       );
+    }
+
+    function wfEffortLabel(value, tx) {
+      if (!value) return "";
+      const key = "workflow.effort." + value;
+      const text = tx(key);
+      return text === key ? String(value) : text;
     }
 
     function wfDisplayName(workflow, english) {
@@ -6729,6 +7023,13 @@ window.__ModuleLoader__.load({
                   agent.kind === "dsh" ? tx("workflow.dshNative") : tx("workflow.cliAgent")
                 )
               : null,
+            value && agent && agent.reasoningEffort
+              ? h(
+                  "span",
+                  { className: "wf-effort-tag", title: tx("workflow.effortTitle") },
+                  wfEffortLabel(agent.reasoningEffort, tx)
+                )
+              : null,
             unavailable ? h("span", { className: "wf-role-warn" }, tx("workflow.notReadyShort")) : null
           ),
           sub ? h("div", { className: "wf-role-sub" }, sub) : null
@@ -6836,6 +7137,7 @@ window.__ModuleLoader__.load({
       const [openPicker, setOpenPicker] = React.useState(null);
       const [dialog, setDialog] = React.useState(null);
       const [busy, setBusy] = React.useState(null);
+      const [effortBusy, setEffortBusy] = React.useState(null);
       const [notice, setNotice] = React.useState(null);
       const mountedRef = React.useRef(true);
       const catalogSeqRef = React.useRef(0);
@@ -6849,6 +7151,8 @@ window.__ModuleLoader__.load({
       for (const agent of agents) agentsById[agent.id] = agent;
       const slotsById = {};
       for (const slot of slots) slotsById[slot.id] = slot;
+      const effortRoles = catalog && catalog.efforts && Array.isArray(catalog.efforts.roles) ? catalog.efforts.roles : [];
+      const hasEffortOverrides = Boolean(catalog && catalog.efforts && catalog.efforts.hasOverrides);
       const activeWorkflow = workflows.find((workflow) => workflow.id === (catalog && catalog.activeWorkflowId)) || null;
       const selectedWorkflow = workflows.find((workflow) => workflow.id === selectedId) || null;
       const viewWorkflow = selectedWorkflow || activeWorkflow || workflows[0] || null;
@@ -6878,6 +7182,47 @@ window.__ModuleLoader__.load({
 
       function showNotice(tone, text) {
         setNotice({ tone, text });
+      }
+
+      async function changeEffort(roleId, effort) {
+        if (busy || effortBusy) return;
+        setEffortBusy(roleId);
+        setNotice(null);
+        try {
+          const result = await wfRequest({ action: "set-effort", roleId, effort });
+          if (!mountedRef.current) return;
+          setCatalog(result);
+          const agent = agentsById[roleId];
+          showNotice(
+            "ok",
+            wfFormat(tx("workflow.effortUpdated"), {
+              model: agent ? agent.name : roleId,
+              effort: wfEffortLabel(effort, tx)
+            })
+          );
+        } catch (error) {
+          if (!mountedRef.current) return;
+          showNotice("error", (error && error.message) || tx("workflow.errorDefault"));
+        } finally {
+          if (mountedRef.current) setEffortBusy(null);
+        }
+      }
+
+      async function resetEfforts() {
+        if (busy || effortBusy || !hasEffortOverrides) return;
+        setEffortBusy("__reset__");
+        setNotice(null);
+        try {
+          const result = await wfRequest({ action: "reset-effort" });
+          if (!mountedRef.current) return;
+          setCatalog(result);
+          showNotice("ok", tx("workflow.effortResetDone"));
+        } catch (error) {
+          if (!mountedRef.current) return;
+          showNotice("error", (error && error.message) || tx("workflow.errorDefault"));
+        } finally {
+          if (mountedRef.current) setEffortBusy(null);
+        }
       }
 
       function exitEditing() {
@@ -7800,6 +8145,102 @@ window.__ModuleLoader__.load({
         );
       }
 
+      function renderEffortPanel() {
+        if (!effortRoles.length) return null;
+        const used = new Set(wfUsedAgentIds(focusWorkflow));
+        const disabled = Boolean(busy) || Boolean(effortBusy);
+        return h(
+          "section",
+          { className: "wf-effort-panel", "aria-label": tx("workflow.effortTitle") },
+          h(
+            "div",
+            { className: "wf-effort-head" },
+            h(
+              "div",
+              { className: "wf-effort-head-copy" },
+              h(
+                "h4",
+                { className: "wf-effort-title" },
+                h(Icon, { d: ICONS.pulse, size: 15 }),
+                tx("workflow.effortTitle")
+              ),
+              h("p", { className: "wf-effort-desc" }, tx("workflow.effortDesc"))
+            ),
+            hasEffortOverrides
+              ? h(
+                  "button",
+                  {
+                    type: "button",
+                    className: "wf-link-btn",
+                    onClick: () => void resetEfforts(),
+                    disabled
+                  },
+                  h(Icon, { d: ICONS.refresh, size: 13 }),
+                  tx("workflow.effortReset")
+                )
+              : null
+          ),
+          h(
+            "div",
+            { className: "wf-effort-grid" },
+            effortRoles.map((meta) => {
+              const agent = agentsById[meta.id];
+              if (!agent) return null;
+              const options = Array.isArray(meta.options) ? meta.options.slice() : [];
+              const current = meta.current || meta.default || "";
+              if (current && !options.includes(current)) options.push(current);
+              const isUsed = used.has(meta.id);
+              return h(
+                "div",
+                {
+                  key: meta.id,
+                  className: "wf-effort-row" + (isUsed ? "" : " is-unused"),
+                  title: !agent.available && agent.reason ? agent.reason : undefined
+                },
+                h(WfAvatar, { agent, size: 28 }),
+                h(
+                  "div",
+                  { className: "wf-effort-copy" },
+                  h(
+                    "div",
+                    { className: "wf-effort-name-line" },
+                    h("span", { className: "wf-effort-name" }, agent.name),
+                    h(
+                      "span",
+                      { className: "wf-kind-tag " + (agent.kind === "dsh" ? "is-dsh" : "is-cli") },
+                      agent.kind === "dsh" ? tx("workflow.dshNative") : tx("workflow.cliAgent")
+                    ),
+                    meta.overridden ? h("span", { className: "wf-effort-custom-tag" }, tx("workflow.effortCustom")) : null,
+                    !isUsed ? h("span", { className: "wf-effort-unused-tag" }, tx("workflow.effortUnused")) : null
+                  ),
+                  h("div", { className: "wf-effort-model" }, agent.modelName || agent.model || "")
+                ),
+                h(
+                  "label",
+                  { className: "wf-effort-control" },
+                  h("span", { className: "wf-effort-control-label" }, tx("workflow.effortControl")),
+                  h(
+                    "select",
+                    {
+                      className: "wf-effort-select",
+                      "data-role": meta.id,
+                      value: current,
+                      disabled: disabled || !options.length,
+                      "aria-label": wfFormat(tx("workflow.effortAria"), { model: agent.name }),
+                      onChange: (event) => void changeEffort(meta.id, event.target.value)
+                    },
+                    options.map((option) =>
+                      h("option", { key: option, value: option }, wfEffortLabel(option, tx))
+                    )
+                  )
+                )
+              );
+            })
+          ),
+          h("p", { className: "wf-effort-hint" }, tx("workflow.effortHint"))
+        );
+      }
+
       const visibleWorkflow = focusWorkflow;
       if (!visibleWorkflow) {
         return h("div", { className: "chllm-sota-workflow" }, renderHero());
@@ -7949,6 +8390,7 @@ window.__ModuleLoader__.load({
                   )
                 : null,
               h("div", { className: "wf-flow-wrap" }, renderFlow(visibleWorkflow)),
+              renderEffortPanel(),
               h("p", { className: "wf-scope-note" }, h(Icon, { d: ICONS.info, size: 14 }), h("span", null, tx("workflow.scopeNote"))),
               renderPromptPanel(),
               editing ? renderActionButtons("wf-actions-bottom") : null

@@ -1,8 +1,10 @@
 # 多模型协作插件 `@local/chllm-sota`
 
-这是可直接安装的 DSH 完整插件（0.6.0）。`index.js` 是 Host 后端，`client.js` 是模型娘介绍页、工作流编排工作台、输入框里的协作进度小窗与「协作记录（测试版）」页，`cordis.patch.yml` 声明插件行。
+这是可直接安装的 DSH 完整插件（0.6.1）。`index.js` 是 Host 后端，`client.js` 是模型娘介绍页、工作流编排工作台、输入框里的协作进度小窗与「协作记录（测试版）」页，`cordis.patch.yml` 声明插件行。
 
 > 0.6.0：协作记录支持单条删除与清空历史（运行中保护、二次确认、重写账本并重算汇总）；输入框「多模态协作」图标改为与原生控件一致的单色线性图标（不改胶囊样式）；初始化弹窗可一键把 Kimi Code CLI / MiniMax Code CLI 安装到插件托管目录并自动接入查找路径，不改系统 PATH。
+>
+> 0.6.1：修复 Kimi reviewer 默认模型别名（`kimi-code/k3.2-flash`）；CLI 就绪判定区分“已安装”与“已登录 / 已配置模型”，Kimi 未登录时明确显示待登录；Kimi reviewer 的思考强度通过 `KIMI_MODEL_THINKING_EFFORT` 透传；工作流选择页新增「模型思考强度」面板，可按角色调档、持久保存并恢复默认。
 
 ## 默认工作流：标准协作
 
@@ -32,8 +34,9 @@
 - 总指挥、需求澄清、后端、前端、独立审查、视频生成六类角色都可改派；总指挥与需求澄清只能选 DSH 原生 Agent，worker 可在当前五个 Agent 中任选，或设为“总指挥兼任”/“未启用”。
 - 前后端同时开工可以开关；需求澄清可以关闭；独立审查和视频可以自由启用或关闭。
 - 可填写自定义调度指令，实时查看“调度提示词”预览；缺少 CLI 或模型路由时会给出明确的未就绪警告。
+- **模型思考强度（0.6.1）**：流程下方新增面板，可按角色调整 `low` / `high` / `max`（DeepSeek 另有 `medium`，MiniMax M4 另有 `medium` / `xhigh`）；修改立即保存并用于后续调用，角色卡同步显示当前档位；有自定义时可点「恢复默认强度」。总指挥 / 执行者走 DSH 原生 `reasoningEffort`，审核经 `KIMI_MODEL_THINKING_EFFORT` 传给 Kimi CLI，前端 / 视频经 `mcode --effort` 传入。
 - 支持保存/仅保存/应用、编辑、删除、恢复默认；“应用并新建对话”会先应用工作流，再调用 DSH 的新会话入口。
-- 自定义工作流与当前选择保存在 `$DSH_HOME/plugin-data/chllm-sota/workflows-<profile>.json`（可由 Host 的 `workflowStore` 选项覆盖；文件只含工作流与阶段状态，不含对话或任何密钥）。
+- 自定义工作流、当前选择与思考强度覆盖保存在 `$DSH_HOME/plugin-data/chllm-sota/workflows-<profile>.json`（可由 Host 的 `workflowStore` 选项覆盖；文件只含工作流、阶段状态与 `effortOverrides`，不含对话或任何密钥）。
 
 工作流的完整字段、API 动作、当前限制见 [backend/README.md](../backend/README.md)。
 
@@ -65,7 +68,7 @@ DSH 输入框左下工具行（权限控制 / 可选计划控件之后）新增�
 
 新增组件：`ActivityView`、`activityFormat*`、`createActivityDemoPayload`、`activityMatchesFilters`；新增常量 `RECORDS_URL`；`openActivityStudio(sessionId)` 与 `ComposerPulse` 的 `openActivityStudio` 可选 prop。额外用本地 Host + Edge 自动化验证了筛选、展开、演示、从弹窗进入按会话过滤、英文与暗色；0.6.0 还验证了运行中录制保护、取消 / Escape、单条删除、清空历史、重载保留与统计重算。
 
-## 环境监测、CLI 发现、模型别名匹配与自动安装（0.5.1 → 0.6.0）
+## 环境监测、CLI 发现、模型别名匹配与自动安装（0.5.1 → 0.6.1）
 
 **为什么“Kimi API 已配置 / 桌面客户端已安装”仍可能显示未就绪？**
 
@@ -88,11 +91,20 @@ DSH 输入框左下工具行（权限控制 / 可选计划控件之后）新增�
 
 ### 0.6.0：插件托管自动配齐 CLI
 
-- 初始化弹窗在缺失 CLI 时显示「一键配齐 CLI」，全部就绪后改为「重新安装 CLI」；点击后显示两个工具的阶段、进度日志与失败原因，完成后自动重新检测。首次启用时不会静默下载。
+- 初始化弹窗在缺失 CLI 时显示「一键配齐 CLI」，命令行工具都安装后改为「重新安装 CLI」；点击后显示两个工具的阶段、进度日志与失败原因，完成后自动重新检测。首次启用时不会静默下载。
 - `POST /plugins/chllm-sota/cli/install`（`{}` 自动安装缺失项，`{ force: true }` 重装两项，也可 `{ tools: ["kimi"] }` 指定）返回 202 与 job id；`GET /plugins/chllm-sota/cli/install?id=<job>` 轮询进度。已有任务运行时重复 POST 返回 409 `install-in-progress`。
 - 只支持 Windows 自动安装；下载官方安装脚本并设置 `KIMI_INSTALL_DIR` / `KIMI_NO_MODIFY_PATH=1` 与 `MCODE_INSTALL_DIR` / `MCODE_NO_MODIFY_PATH=1`，安装到 `$DSH_HOME/plugin-data/chllm-sota/cli/kimi` 与 `.../cli/minimax`。`commonCliDirectories()` 会优先搜索这两个插件托管目录，因此安装完无需改 PATH、也无需重启 DSH 即可生效（检测结果的 `source` 为 `common`）。
 - MiniMax 会先探测 npm 官方源是否可达；不可达时优先改用镜像（默认 `https://registry.npmmirror.com`，可用 `CHLLM_NPM_MIRROR` 覆盖），镜像也失败则回退官方源重试。Kimi 官方 CDN 直接下载。
 - 只安装 CLI 二进制与本机运行依赖，不保存登录凭据、不修改系统环境变量；若官方 CLI 仍要求登录，弹窗会明确提示在终端按官方文档完成登录。
+
+### 0.6.1：CLI 就绪判定、Kimi 别名与思考强度
+
+- **Kimi reviewer 别名修正**：Kimi Code CLI 2.11.0 的 `--model` 取 `config.toml` 中的模型别名；`kimi login` 写入的受管别名是 `kimi-code/<modelId>`。默认 `reviewer.cliModel` 从裸 `k3.2-flash` 改为 `kimi-code/k3.2-flash`；已有手动配置的用户仍可通过 `config.roles.reviewer.cliModel` 覆盖。
+- **就绪判定**：运行时改用 `detectCliAgentsWithReadiness()`。在命令存在之外，Kimi 读取 `~/.kimi-code/config.toml`（或 `KIMI_CODE_HOME`）的 `default_model` 与 `[models."别名"]`，未登录 / 未配置模型 / 缺少 reviewer 所需别名时 `reviewer.available=false` 且给出 `kimi login` 或别名修复提示；检查到 `~/.minimax/auth`（或 `~/.minimax-code`）与 `config.yaml` 判断 MiniMax 是否已登录 / 配置。`detectCliAgents()` 保留原来的纯命令查找形状供嵌入与测试使用。
+- **初始化与工作流提示**：CLI 已安装但未就绪时，初始化弹窗显示琥珀色「已安装 · 待登录 / 配置」，给出登录命令（`kimi login` / `mcode login`）与原因；工作流页的 reviewer 角色卡与就绪列表显示未就绪原因，不再误报全绿。
+- **Kimi 强度透传**：`reviewer.reasoningEffort` 默认 `high`，`runCliAgent` 将其写入子进程环境变量 `KIMI_MODEL_THINKING_EFFORT`；Kimi CLI 不接受 `--effort` 参数，所以不走命令行参数。MiniMax 仍通过 `--effort`；DSH 角色通过原生 `reasoningEffort`。
+- **强度调节 API**：`POST /plugins/chllm-sota/workflows` 新增 `{ action: "set-effort", roleId, effort }` 与 `{ action: "reset-effort" }`。`effort` 需在该角色允许列表内；传 `null` / `"default"` 或设回默认值会移除单项覆盖。成功返回完整工作流目录（含 `efforts`、`agents[].reasoningEffort`）；变更写入 `effortOverrides`，已挂载且仍由插件托管模型选择的会话会同步到下一次请求；已由用户手动换过模型的会话不被覆盖。
+- **可选档位**：commander / reviewer → `low` / `high` / `max`；executor → `low` / `medium` / `high` / `max`；designer / video → `low` / `medium` / `high` / `xhigh` / `max`。默认值为总指挥 `max`、其余 `high`。
 
 ## 简介、作者的话与配图
 
@@ -126,4 +138,4 @@ DSH 输入框左下工具行（权限控制 / 可选计划控件之后）新增�
 
 - 原始素材在 `photo/`，只读；`scripts/make-assets.ps1` 生成 `assets/`，`scripts/inline-assets.mjs` 将图片内联到 `client.js` 的 ASSETS 块。
 - Host 后端不依赖额外 npm 包，也不需要构建；通过本地目录 `link:` 安装后，DSH HMR 可热重载修改。
-- 后端逻辑测试位于 [backend/test/plugin.test.mjs](../backend/test/plugin.test.mjs)，技术路线和配置说明见 [backend/README.md](../backend/README.md)。当前 `node backend/test/plugin.test.mjs` 覆盖 39 项测试（含模型别名匹配、CLI 标准目录发现、活动记录与输入框状态接口、账本删除 / 清空历史、CLI 安装任务进度与目标选择）。
+- 后端逻辑测试位于 [backend/test/plugin.test.mjs](../backend/test/plugin.test.mjs)，技术路线和配置说明见 [backend/README.md](../backend/README.md)。当前 `node backend/test/plugin.test.mjs` 覆盖 41 项测试（含模型别名匹配、CLI 标准目录发现与登录 / 模型就绪判定、活动记录与输入框状态接口、账本删除 / 清空历史、CLI 安装任务进度与目标选择、思考强度 API / 持久化 / 会话同步 / reviewer env 透传）。
