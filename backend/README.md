@@ -2,6 +2,8 @@
 
 实现状态：**已实现（0.5.0）**。完整 DSH 插件位于 [frontend](../frontend/README.md)，Host 后端在 [frontend/index.js](../frontend/index.js)，前端页面在 [frontend/client.js](../frontend/client.js)。
 
+> 测试版分支 `test/activity-ledger` 没有改动 Host 接口：新增的「协作记录」查看页只读取 `GET /plugins/chllm-sota/records`，说明见 [frontend/README.md](../frontend/README.md)。
+
 ## 默认工作流：标准协作
 
 默认工作流不是“Kimi 一上来就做总指挥”，而是先澄清、再规划、再并行实施、最后独立审核：

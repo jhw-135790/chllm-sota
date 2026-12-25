@@ -1,6 +1,6 @@
 # 多模型协作插件 `@local/chllm-sota`
 
-这是可直接安装的 DSH 完整插件（0.5.0）。`index.js` 是 Host 后端，`client.js` 是模型娘介绍页、工作流编排工作台与输入框里的协作进度小窗，`cordis.patch.yml` 声明插件行。
+这是可直接安装的 DSH 完整插件（0.5.0）。`index.js` 是 Host 后端，`client.js` 是模型娘介绍页、工作流编排工作台与输入框里的协作进度小窗，`cordis.patch.yml` 声明插件行。当前 `test/activity-ledger` 测试版分支在此基础上新增「协作记录」前端。
 
 ## 默认工作流：标准协作
 
@@ -46,6 +46,20 @@ DSH 输入框左下工具行（权限控制 / 可选计划控件之后）新增�
 - 状态：只有当前阶段真正有对应负责者在跑时才显示“进行中”（`stepRunning`）；若只是总指挥的根级模型调用在跑（如阶段间的整理），显示“总指挥处理中”，不会把上一位 worker 误标为进行中；最后交付完成后显示“已完成”。未接入工作流的会话显示“当前会话尚未接入”，并提示下一条消息后接入；未知会话会展示当前默认工作流首步；接口失败可重试。
 - 数据会在弹窗打开时立刻读取，并在打开期间每 3 秒自动刷新；弹窗底部明确标注“按工作流与最近记录推断 · 3 秒刷新”。阶段判定：`phase=requirements` 是需求澄清；`phase=manager` 且还没有本会话的 `delegation` / `cli_call` 记录时为规划管理；之后按最新一条 worker 记录推断到并行实施 / 独立审查 / 视频。若 `nextStep=deliver` 且最后一批 worker 都已完成，之后又出现新的根级 `commander` `model_call`，推进到验收交付；该调用完成且没有 running 记录时 `completed=true`（显示“已完成”）。没有收尾信号时保留最后已到达的 worker 阶段，不臆测已验收。
 - 弹窗底部「打开工作流选择」通过 `layout.selectPanel('chllm-sota')` 切到工作流编排页；`apply` 注册了 `conversation.input.left` 列表项（id `chllm-sota-pulse`，order 20）。该 slot 在 `InputBar` 的权限/计划 `.modes` 之后（它没有更靠前的独立 slot），所以现实顺序是“完全权限 → 计划控件（如显示）→ 多模态协作小窗”。
+
+## 协作记录（测试版分支）
+
+`test/activity-ledger` 分支新增左侧导航「协作记录」及活动账本展示页，数据来自 Host 的只读 `GET /plugins/chllm-sota/records`（主版本已有该接口与 `activity.js` 记录后端，但没有独立查看页）。
+
+- **总览**：模型 / CLI 调用数、完成 / 失败状态、委派任务数、Token 总量与总量拆分、累计耗时、运行中数量；统计来自完整账本，不受明细筛选影响。
+- **按模型用量**：每个模型的调用数、角色、token 占比条与耗时。
+- **记录明细**：默认最多显示最近 200 条；可按类型（`model_call` / `cli_call` / `delegation`）、角色、状态筛选；显示“当前显示 / 账本总数”。
+- **展开记录**：查看 Provider、通道、会话、父子会话、Agent、关联委派、attempt、轮次 / 步骤、起止时间、结束原因；`usage` 的输入 / 输出 / 缓存读 / 缓存写 / 推理 / 合计；失败 `error`；以及 `prompt` 任务书原文。没有任务书的记录不显示原文区。
+- **从输入框进入**：多模态协作弹窗底部新增「查看协作记录」，点击后切到「协作记录」并自动带上当前 `sessionId` 筛选（chip 可清除）。该路径同时验证 `pendingActivitySession` 与 `requestView('activity')` / `layout.selectPanel('chllm-sota')`。
+- **演示数据**：没有可展示的真实记录时（或任何时候），点「查看示例数据」可以查看 5 条本地示例（明确标为 DEMO，不写入账本）；「查看真实记录」回到真实接口。演示模式对应 4 个模型、12,600 token 的样例，用于展示数值、占比条、token 明细与任务书。
+- **健壮性**：初始加载、读取失败 / 重试、空账本、筛选无结果、刷新中（不反复闪 `aria-busy`）、每 6 秒自动刷新（隐藏页不刷）、筛选后请求竞态保护都有处理；`prefers-color-scheme: dark` 与窄屏均有样式；按钮、筛选控件有键盘焦点样式。
+
+新增组件：`ActivityView`、`activityFormat*`、`createActivityDemoPayload`、`activityMatchesFilters`；新增常量 `RECORDS_URL`；`openActivityStudio(sessionId)` 与 `ComposerPulse` 的 `openActivityStudio` 可选 prop 仅在此测试分支存在。后端逻辑测试仍为 36 项（本分支未改 Host 接口）；额外用本地 Host + Edge 自动化验证了筛选、展开、演示、从弹窗进入按会话过滤、英文与暗色。
 
 ## 简介、作者的话与配图
 

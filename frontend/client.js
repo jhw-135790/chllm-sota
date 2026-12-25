@@ -9,7 +9,9 @@ window.__ModuleLoader__.load({
     const INITIALIZE_URL = "/plugins/chllm-sota/initialize";
     const WORKFLOWS_URL = "/plugins/chllm-sota/workflows";
     const SESSION_STATUS_URL = "/plugins/chllm-sota/session-status";
+    const RECORDS_URL = "/plugins/chllm-sota/records";
     let requestedView = null;
+    let pendingActivitySession = null;
     const viewRequestListeners = new Set();
 
     function requestView(view) {
@@ -489,10 +491,179 @@ window.__ModuleLoader__.load({
       "author.byline": "Author: 周末轩 (Jhw)",
       "author.imageAlt": "Five model girls stand shoulder to shoulder against a red background above the slogan: Long live the invincible open-source spirit."
     });
+    Object.assign(dictionaries.zh, {
+      "pulse.openActivity": "查看协作记录",
+      "activity": "协作记录",
+      "activity.sub": "测试版 · 运行数据与任务书",
+      "activity.kicker": "ACTIVITY LEDGER · TEST BUILD",
+      "activity.title": "协作记录",
+      "activity.testBadge": "测试版",
+      "activity.intro": "看看总指挥、执行者与 CLI Agent 实际做了什么：状态、耗时、token，以及总指挥交出的任务书。",
+      "activity.showDemo": "查看示例数据",
+      "activity.showReal": "查看真实记录",
+      "activity.demoNote": "当前显示本地演示数据，不会写入活动账本。",
+      "activity.demoShort": "演示数据",
+      "activity.refresh": "刷新",
+      "activity.autoRefresh": "每 6 秒自动刷新",
+      "activity.summaryHint": "总览来自完整账本，不受明细筛选影响。",
+      "activity.storage": "账本文件",
+      "activity.recordCount": "显示 {shown} 条 · 账本共 {total} 条",
+      "activity.recordsTitle": "记录明细",
+      "activity.recordsHint": "点开任意一条，查看 token 明细、元数据与任务书原文。",
+      "activity.overview": "协作账本总览",
+      "activity.calls": "模型 / CLI 调用",
+      "activity.callsHint": "完成 {completed} · 失败 {failed}",
+      "activity.delegations": "委派任务",
+      "activity.delegationsHint": "总指挥交给 worker 的任务书",
+      "activity.tokens": "Token 总量",
+      "activity.tokensHint": "输入 {input} · 输出 {output}",
+      "activity.time": "总耗时",
+      "activity.timeHint": "运行中 {running} 项",
+      "activity.byModel": "按模型用量",
+      "activity.byModelHint": "调用次数、token 与耗时的分布",
+      "activity.modelCalls": "{count} 次调用",
+      "activity.working": "进行中",
+      "activity.allKinds": "全部类型",
+      "activity.allRoles": "全部角色",
+      "activity.allStatuses": "全部状态",
+      "activity.kind": "类型",
+      "activity.role": "角色",
+      "activity.status": "状态",
+      "activity.clearFilters": "清除筛选",
+      "activity.clearSession": "清除会话筛选",
+      "activity.sessionOnly": "仅当前会话",
+      "activity.emptyTitle": "还没有协作记录",
+      "activity.emptyBody": "发起一次对话或运行一次工作流后，模型调用、委派任务和任务书会出现在这里。",
+      "activity.noFilteredTitle": "没有符合条件的记录",
+      "activity.noFilteredBody": "换一个筛选条件，或清除筛选。",
+      "activity.loading": "正在读取协作记录…",
+      "activity.loadError": "暂时读取不到协作记录",
+      "activity.retry": "重试",
+      "activity.error": "错误",
+      "activity.prompt": "任务书原文",
+      "activity.usage": "Token 明细",
+      "activity.usageInput": "输入",
+      "activity.usageOutput": "输出",
+      "activity.usageCacheRead": "缓存读",
+      "activity.usageCacheWrite": "缓存写",
+      "activity.usageReasoning": "推理",
+      "activity.usageTotal": "合计",
+      "activity.provider": "Provider",
+      "activity.transport": "通道",
+      "activity.session": "会话",
+      "activity.parent": "父会话",
+      "activity.agent": "Agent",
+      "activity.delegation": "关联委派",
+      "activity.started": "开始",
+      "activity.finished": "结束",
+      "activity.finishReason": "结束原因",
+      "activity.attempt": "尝试",
+      "activity.turnStep": "轮次 / 步骤",
+      "activity.kind.model_call": "模型调用",
+      "activity.kind.cli_call": "CLI 调用",
+      "activity.kind.delegation": "委派任务",
+      "activity.role.commander": "总指挥",
+      "activity.role.executor": "执行者",
+      "activity.role.reviewer": "独立审查",
+      "activity.role.designer": "前端",
+      "activity.role.video": "视频",
+      "activity.role.subagent": "子代理",
+      "activity.role.unknown": "未知角色",
+      "activity.status.running": "运行中",
+      "activity.status.completed": "已完成",
+      "activity.status.failed": "失败",
+      "activity.status.cancelled": "已取消",
+      "activity.status.interrupted": "已中断"
+    });
+    Object.assign(dictionaries.en, {
+      "pulse.openActivity": "View activity",
+      "activity": "Activity",
+      "activity.sub": "Test build · runs & task briefs",
+      "activity.kicker": "ACTIVITY LEDGER · TEST BUILD",
+      "activity.title": "Activity ledger",
+      "activity.testBadge": "Test build",
+      "activity.intro": "See what the lead, executors, and CLI agents actually did: status, time, tokens, and the task briefs the lead handed out.",
+      "activity.showDemo": "View demo data",
+      "activity.showReal": "View real records",
+      "activity.demoNote": "Showing local demo data; nothing is written to the ledger.",
+      "activity.demoShort": "Demo data",
+      "activity.refresh": "Refresh",
+      "activity.autoRefresh": "Auto-refresh every 6s",
+      "activity.summaryHint": "Totals cover the whole ledger and ignore record filters.",
+      "activity.storage": "Ledger file",
+      "activity.recordCount": "Showing {shown} · {total} in ledger",
+      "activity.recordsTitle": "Recorded runs",
+      "activity.recordsHint": "Open any row to see token details, metadata, and the full task brief.",
+      "activity.overview": "Activity ledger overview",
+      "activity.calls": "Model / CLI calls",
+      "activity.callsHint": "{completed} completed · {failed} failed",
+      "activity.delegations": "Delegations",
+      "activity.delegationsHint": "Task briefs from the lead to workers",
+      "activity.tokens": "Total tokens",
+      "activity.tokensHint": "Input {input} · output {output}",
+      "activity.time": "Total time",
+      "activity.timeHint": "{running} running",
+      "activity.byModel": "Usage by model",
+      "activity.byModelHint": "Calls, tokens, and time per model",
+      "activity.modelCalls": "{count} calls",
+      "activity.working": "Active",
+      "activity.allKinds": "All kinds",
+      "activity.allRoles": "All roles",
+      "activity.allStatuses": "All statuses",
+      "activity.kind": "Kind",
+      "activity.role": "Role",
+      "activity.status": "Status",
+      "activity.clearFilters": "Clear filters",
+      "activity.clearSession": "Clear session filter",
+      "activity.sessionOnly": "This session only",
+      "activity.emptyTitle": "No activity yet",
+      "activity.emptyBody": "Start a conversation or run a workflow; model calls, delegations, and task briefs will appear here.",
+      "activity.noFilteredTitle": "No matching records",
+      "activity.noFilteredBody": "Try another filter, or clear the current ones.",
+      "activity.loading": "Loading activity…",
+      "activity.loadError": "Activity is unavailable",
+      "activity.retry": "Retry",
+      "activity.error": "Error",
+      "activity.prompt": "Task brief",
+      "activity.usage": "Token usage",
+      "activity.usageInput": "Input",
+      "activity.usageOutput": "Output",
+      "activity.usageCacheRead": "Cache read",
+      "activity.usageCacheWrite": "Cache write",
+      "activity.usageReasoning": "Reasoning",
+      "activity.usageTotal": "Total",
+      "activity.provider": "Provider",
+      "activity.transport": "Transport",
+      "activity.session": "Session",
+      "activity.parent": "Parent session",
+      "activity.agent": "Agent",
+      "activity.delegation": "Delegation",
+      "activity.started": "Started",
+      "activity.finished": "Finished",
+      "activity.finishReason": "Finish reason",
+      "activity.attempt": "Attempt",
+      "activity.turnStep": "Turn / step",
+      "activity.kind.model_call": "Model call",
+      "activity.kind.cli_call": "CLI call",
+      "activity.kind.delegation": "Delegation",
+      "activity.role.commander": "Lead",
+      "activity.role.executor": "Executor",
+      "activity.role.reviewer": "Reviewer",
+      "activity.role.designer": "Frontend",
+      "activity.role.video": "Video",
+      "activity.role.subagent": "Subagent",
+      "activity.role.unknown": "Unknown role",
+      "activity.status.running": "Running",
+      "activity.status.completed": "Completed",
+      "activity.status.failed": "Failed",
+      "activity.status.cancelled": "Cancelled",
+      "activity.status.interrupted": "Interrupted"
+    });
 
     // 角色配色与目标模型；配置检测在页面打开后由 Host 的只读状态接口填充。
     const DEFAULT_THEME = { accent: "#5b63d8", soft: "#eef0ff" };
     const WORKFLOW_THEME = { accent: "#6366f1", soft: "#eef0ff" };
+    const ACTIVITY_THEME = { accent: "#0f8b8d", soft: "#e6f7f7" };
 
     const CHARACTERS = {
       kimi: {
@@ -533,6 +704,7 @@ window.__ModuleLoader__.load({
     const navigationItems = [
       { id: "intro", key: "intro", theme: DEFAULT_THEME },
       { id: "workflow", key: "workflow", theme: WORKFLOW_THEME },
+      { id: "activity", key: "activity", theme: ACTIVITY_THEME },
       { id: "kimi", key: "kimi", theme: CHARACTERS.kimi },
       { id: "deepseek", key: "deepseek", theme: CHARACTERS.deepseek },
       { id: "minimax", key: "minimax", theme: CHARACTERS.minimax }
@@ -562,7 +734,15 @@ window.__ModuleLoader__.load({
       edit: ["M4 20h4L19 9l-4-4L4 16v4z", "M13.5 6.5l4 4"],
       trash: ["M5 7h14", "M9 7V4h6v3", "M7 7l1 13h8l1-13", "M10 11v5", "M14 11v5"],
       warn: ["M12 4l9 16H3L12 4z", "M12 10v5", "M12 17h.01"],
-      info: ["M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18z", "M12 11v6", "M12 7h.01"]
+      info: ["M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18z", "M12 11v6", "M12 7h.01"],
+      activity: [
+        "M4 19V5",
+        "M4 19h16",
+        "M8 16v-5",
+        "M12 16V8",
+        "M16 16v-8",
+        "M20 16v-3"
+      ]
     };
 
     const css = `
@@ -1271,6 +1451,12 @@ window.__ModuleLoader__.load({
         color: #fff;
         background: linear-gradient(135deg, #6366f1, #8b5cf6);
         box-shadow: 0 6px 16px rgba(99, 102, 241, 0.3);
+      }
+
+      .chllm-sota-nav-icon.is-activity {
+        color: #fff;
+        background: linear-gradient(135deg, #0ea5a5, #0d9488);
+        box-shadow: 0 6px 16px rgba(13, 148, 136, 0.28);
       }
 
       .chllm-sota-workflow {
@@ -3085,6 +3271,907 @@ window.__ModuleLoader__.load({
           border-radius: 18px;
         }
       }
+      /* ── Activity ledger (test build): compact overview, usage, records ── */
+      .chllm-activity {
+        display: flex;
+        flex-direction: column;
+        gap: 16px;
+        width: 100%;
+        max-width: 1120px;
+        margin: 0 auto;
+        padding-bottom: 26px;
+        color: var(--p-text);
+      }
+
+      .chllm-activity-hero {
+        position: relative;
+        display: flex;
+        flex-wrap: wrap;
+        align-items: flex-start;
+        justify-content: space-between;
+        gap: 16px 22px;
+        overflow: hidden;
+        padding: 24px 26px;
+        background:
+          radial-gradient(120% 140% at 100% 0%, color-mix(in srgb, var(--p-accent) 11%, transparent) 0%, transparent 56%),
+          linear-gradient(125deg, color-mix(in srgb, var(--p-accent) 6%, var(--p-card)) 0%, var(--p-card) 58%);
+        border: 1px solid color-mix(in srgb, var(--p-accent) 15%, var(--p-line));
+        border-radius: 24px;
+        box-shadow: 0 26px 64px -52px rgba(15, 118, 110, 0.5);
+      }
+
+      .chllm-activity-hero-copy {
+        flex: 1 1 420px;
+        min-width: 0;
+      }
+
+      .chllm-activity-kicker {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        color: var(--p-accent);
+        font-size: 10px;
+        font-weight: 700;
+        letter-spacing: 0.13em;
+        line-height: 1.4;
+      }
+
+      .chllm-activity-title-row {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 8px 10px;
+        margin-top: 7px;
+      }
+
+      .chllm-activity-title {
+        margin: 0;
+        color: var(--p-text);
+        font-size: 26px;
+        font-weight: 750;
+        letter-spacing: -0.01em;
+        line-height: 1.25;
+      }
+
+      .chllm-activity-test-badge {
+        display: inline-flex;
+        align-items: center;
+        padding: 2px 8px;
+        color: #b45309;
+        font-size: 10px;
+        font-weight: 700;
+        line-height: 1.5;
+        background: color-mix(in srgb, currentColor 12%, transparent);
+        border-radius: 999px;
+      }
+
+      .chllm-activity-intro {
+        max-width: 680px;
+        margin: 9px 0 0;
+        color: var(--p-muted);
+        font-size: 12.5px;
+        line-height: 1.75;
+      }
+
+      .chllm-activity-hero-actions {
+        display: flex;
+        flex: 0 1 auto;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 8px;
+        margin-left: auto;
+      }
+
+      .chllm-activity-btn {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        gap: 6px;
+        min-height: 31px;
+        padding: 0 11px;
+        color: var(--p-text);
+        font: inherit;
+        font-size: 11.5px;
+        font-weight: 600;
+        line-height: 1.4;
+        white-space: nowrap;
+        cursor: pointer;
+        background: var(--p-card);
+        border: 1px solid var(--p-line);
+        border-radius: 10px;
+        transition: background 0.16s ease, border-color 0.16s ease, color 0.16s ease;
+      }
+
+      .chllm-activity-btn:hover:not(:disabled) {
+        color: var(--p-accent);
+        background: var(--p-accent-soft);
+        border-color: color-mix(in srgb, var(--p-accent) 34%, var(--p-line));
+      }
+
+      .chllm-activity-btn.is-active {
+        color: var(--p-accent);
+        background: var(--p-accent-soft);
+        border-color: color-mix(in srgb, var(--p-accent) 36%, var(--p-line));
+      }
+
+      .chllm-activity-btn-accent {
+        color: #fff;
+        background: var(--p-accent);
+        border-color: var(--p-accent);
+      }
+
+      .chllm-activity-btn-accent:hover:not(:disabled) {
+        color: #fff;
+        background: color-mix(in srgb, var(--p-accent) 84%, #000);
+        border-color: transparent;
+      }
+
+      .chllm-activity-btn:disabled {
+        cursor: default;
+        opacity: 0.55;
+      }
+
+      .chllm-activity-btn:focus-visible,
+      .chllm-activity-select:focus-visible,
+      .chllm-activity-record-head:focus-visible,
+      .chllm-activity-filter-clear:focus-visible,
+      .chllm-activity-session-clear:focus-visible,
+      .chllm-activity-pre:focus-visible {
+        outline: 2px solid var(--p-accent);
+        outline-offset: 2px;
+      }
+
+      .chllm-activity-stats {
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
+        gap: 10px;
+      }
+
+      .chllm-activity-stat {
+        position: relative;
+        display: flex;
+        flex-direction: column;
+        min-width: 0;
+        padding: 14px 16px 12px;
+        overflow: hidden;
+        background: var(--p-card);
+        border: 1px solid var(--p-line);
+        border-radius: 16px;
+        box-shadow: 0 18px 50px -44px rgba(30, 41, 59, 0.4);
+      }
+
+      .chllm-activity-stat::before {
+        position: absolute;
+        top: 0;
+        left: 16px;
+        width: 26px;
+        height: 3px;
+        content: "";
+        background: var(--p-accent);
+        border-radius: 0 0 4px 4px;
+        opacity: 0.8;
+      }
+
+      .chllm-activity-stat-label {
+        color: var(--p-muted);
+        font-size: 11px;
+        font-weight: 600;
+        letter-spacing: 0.02em;
+        line-height: 1.5;
+      }
+
+      .chllm-activity-stat-value {
+        margin: 3px 0 2px;
+        color: var(--p-text);
+        font-size: 25px;
+        font-weight: 750;
+        font-variant-numeric: tabular-nums;
+        letter-spacing: -0.01em;
+        line-height: 1.25;
+      }
+
+      .chllm-activity-stat-hint {
+        overflow: hidden;
+        color: var(--p-muted);
+        font-size: 10.5px;
+        line-height: 1.5;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
+
+      .chllm-activity-panel {
+        padding: 18px 18px 16px;
+        background: var(--p-card);
+        border: 1px solid var(--p-line);
+        border-radius: 20px;
+        box-shadow: 0 24px 60px -54px rgba(30, 41, 59, 0.4);
+      }
+
+      .chllm-activity-section-head {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: baseline;
+        justify-content: space-between;
+        gap: 5px 12px;
+        margin-bottom: 11px;
+      }
+
+      .chllm-activity-section-title {
+        margin: 0;
+        color: var(--p-text);
+        font-size: 14px;
+        font-weight: 700;
+        line-height: 1.4;
+      }
+
+      .chllm-activity-section-hint {
+        margin: 0;
+        color: var(--p-muted);
+        font-size: 11px;
+        line-height: 1.6;
+      }
+
+      .chllm-activity-model-grid {
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+        gap: 9px;
+      }
+
+      .chllm-activity-model {
+        display: flex;
+        flex-direction: column;
+        gap: 7px;
+        min-width: 0;
+        padding: 11px 12px 10px;
+        background: color-mix(in srgb, var(--p-accent) 3%, var(--p-card));
+        border: 1px solid color-mix(in srgb, var(--p-accent) 11%, var(--p-line));
+        border-radius: 14px;
+      }
+
+      .chllm-activity-model-top {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: baseline;
+        justify-content: space-between;
+        gap: 2px 8px;
+      }
+
+      .chllm-activity-model-name {
+        min-width: 0;
+        overflow-wrap: anywhere;
+        color: var(--p-text);
+        font-size: 12.5px;
+        font-weight: 700;
+        line-height: 1.4;
+      }
+
+      .chllm-activity-model-calls {
+        flex: none;
+        color: var(--p-muted);
+        font-size: 10px;
+        white-space: nowrap;
+      }
+
+      .chllm-activity-model-roles {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 4px;
+      }
+
+      .chllm-activity-role-chip {
+        display: inline-flex;
+        align-items: center;
+        padding: 0 6px;
+        color: var(--p-accent);
+        font-size: 9.5px;
+        font-weight: 600;
+        line-height: 1.7;
+        background: var(--p-accent-soft);
+        border-radius: 999px;
+      }
+
+      .chllm-activity-working-chip {
+        display: inline-flex;
+        align-items: center;
+        padding: 0 6px;
+        color: #15803d;
+        font-size: 9.5px;
+        font-weight: 600;
+        line-height: 1.7;
+        background: color-mix(in srgb, currentColor 11%, transparent);
+        border-radius: 999px;
+      }
+
+      .chllm-activity-model-bar {
+        height: 5px;
+        overflow: hidden;
+        background: var(--p-line);
+        border-radius: 999px;
+      }
+
+      .chllm-activity-model-bar > span {
+        display: block;
+        height: 100%;
+        background: linear-gradient(90deg, var(--p-accent), color-mix(in srgb, var(--p-accent) 52%, #7dd3fc));
+        border-radius: inherit;
+      }
+
+      .chllm-activity-model-bottom {
+        display: flex;
+        flex-wrap: wrap;
+        justify-content: space-between;
+        gap: 2px 8px;
+        color: var(--p-muted);
+        font-size: 10px;
+        font-variant-numeric: tabular-nums;
+        line-height: 1.5;
+      }
+
+      .chllm-activity-model-token {
+        color: var(--p-text);
+        font-weight: 600;
+      }
+
+      .chllm-activity-records-head {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: baseline;
+        justify-content: space-between;
+        gap: 5px 12px;
+        margin-bottom: 10px;
+      }
+
+      .chllm-activity-records-count {
+        flex: none;
+        color: var(--p-muted);
+        font-size: 10.5px;
+        font-variant-numeric: tabular-nums;
+        line-height: 1.6;
+        white-space: nowrap;
+      }
+
+      .chllm-activity-filters {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 7px;
+        margin-bottom: 11px;
+        padding-bottom: 11px;
+        border-bottom: 1px solid var(--p-line);
+      }
+
+      .chllm-activity-filter {
+        display: inline-flex;
+        align-items: center;
+        gap: 5px;
+        color: var(--p-muted);
+        font-size: 10.5px;
+        line-height: 1.4;
+        white-space: nowrap;
+      }
+
+      .chllm-activity-select {
+        height: 28px;
+        max-width: 155px;
+        padding: 0 22px 0 8px;
+        color: var(--p-text);
+        font: inherit;
+        font-size: 11px;
+        cursor: pointer;
+        background: var(--p-bg);
+        border: 1px solid var(--p-line);
+        border-radius: 8px;
+      }
+
+      .chllm-activity-session-chip {
+        display: inline-flex;
+        align-items: center;
+        gap: 5px;
+        max-width: 250px;
+        height: 28px;
+        padding: 0 4px 0 8px;
+        overflow: hidden;
+        color: var(--p-accent);
+        font-size: 10.5px;
+        line-height: 1.4;
+        white-space: nowrap;
+        background: var(--p-accent-soft);
+        border: 1px solid color-mix(in srgb, var(--p-accent) 24%, transparent);
+        border-radius: 999px;
+      }
+
+      .chllm-activity-session-chip code {
+        overflow: hidden;
+        font-family: "Cascadia Code", Consolas, monospace;
+        font-size: 10px;
+        text-overflow: ellipsis;
+      }
+
+      .chllm-activity-session-clear {
+        display: inline-flex;
+        flex: none;
+        align-items: center;
+        justify-content: center;
+        width: 20px;
+        height: 20px;
+        padding: 0;
+        color: inherit;
+        cursor: pointer;
+        background: transparent;
+        border: 0;
+        border-radius: 50%;
+      }
+
+      .chllm-activity-session-clear:hover {
+        background: color-mix(in srgb, var(--p-accent) 14%, transparent);
+      }
+
+      .chllm-activity-filter-clear {
+        padding: 2px 3px;
+        color: var(--p-accent);
+        font: inherit;
+        font-size: 10.5px;
+        font-weight: 600;
+        line-height: 1.5;
+        cursor: pointer;
+        background: transparent;
+        border: 0;
+        text-decoration: underline;
+        text-underline-offset: 3px;
+      }
+
+      .chllm-activity-record-list {
+        display: flex;
+        flex-direction: column;
+        gap: 6px;
+      }
+
+      .chllm-activity-record {
+        overflow: hidden;
+        background: color-mix(in srgb, var(--p-accent) 1.4%, var(--p-card));
+        border: 1px solid var(--p-line);
+        border-radius: 14px;
+        transition: border-color 0.16s ease, box-shadow 0.16s ease;
+      }
+
+      .chllm-activity-record.is-open {
+        border-color: color-mix(in srgb, var(--p-accent) 32%, var(--p-line));
+        box-shadow: 0 14px 34px -28px color-mix(in srgb, var(--p-accent) 54%, transparent);
+      }
+
+      .chllm-activity-record-head {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 5px 8px;
+        width: 100%;
+        min-width: 0;
+        padding: 9px 11px;
+        color: inherit;
+        font: inherit;
+        text-align: left;
+        cursor: pointer;
+        background: transparent;
+        border: 0;
+      }
+
+      .chllm-activity-record-head:hover {
+        background: color-mix(in srgb, var(--p-accent) 4%, transparent);
+      }
+
+      .chllm-activity-kind {
+        display: inline-flex;
+        flex: none;
+        align-items: center;
+        padding: 0 6px;
+        font-size: 9.5px;
+        font-weight: 700;
+        line-height: 1.9;
+        white-space: nowrap;
+        background: color-mix(in srgb, currentColor 11%, transparent);
+        border-radius: 6px;
+      }
+
+      .chllm-activity-kind.is-model_call { color: #4f46e5; }
+      .chllm-activity-kind.is-cli_call { color: #b45309; }
+      .chllm-activity-kind.is-delegation { color: #0f766e; }
+
+      .chllm-activity-record-role {
+        flex: none;
+        color: var(--p-muted);
+        font-size: 10.5px;
+        line-height: 1.5;
+        white-space: nowrap;
+      }
+
+      .chllm-activity-record-model {
+        min-width: 0;
+        max-width: 100%;
+        overflow-wrap: anywhere;
+        color: var(--p-text);
+        font-size: 12px;
+        font-weight: 700;
+        line-height: 1.5;
+      }
+
+      .chllm-activity-status {
+        display: inline-flex;
+        flex: none;
+        align-items: center;
+        gap: 4px;
+        padding: 0 6px;
+        color: var(--p-muted);
+        font-size: 9.5px;
+        font-weight: 600;
+        line-height: 1.9;
+        white-space: nowrap;
+        background: color-mix(in srgb, currentColor 10%, transparent);
+        border-radius: 999px;
+      }
+
+      .chllm-activity-status-dot {
+        display: inline-block;
+        width: 4px;
+        height: 4px;
+        background: currentColor;
+        border-radius: 50%;
+      }
+
+      .chllm-activity-status.is-running { color: #2563eb; }
+      .chllm-activity-status.is-completed { color: #15803d; }
+      .chllm-activity-status.is-failed { color: #dc2626; }
+      .chllm-activity-status.is-cancelled { color: #64748b; }
+      .chllm-activity-status.is-interrupted { color: #b45309; }
+      .chllm-activity-status.is-running .chllm-activity-status-dot {
+        animation: chllm-activity-breathe 1.5s ease-in-out infinite;
+      }
+
+      .chllm-activity-record-duration,
+      .chllm-activity-record-tokens {
+        flex: none;
+        color: var(--p-muted);
+        font-size: 10px;
+        font-variant-numeric: tabular-nums;
+        line-height: 1.5;
+        white-space: nowrap;
+      }
+
+      .chllm-activity-record-chevron {
+        display: inline-flex;
+        flex: none;
+        align-items: center;
+        margin-left: auto;
+        color: var(--p-muted);
+        transition: transform 0.18s ease;
+      }
+
+      .chllm-activity-record-chevron.is-open {
+        transform: rotate(180deg);
+      }
+
+      .chllm-activity-record-excerpt {
+        display: -webkit-box;
+        margin: 0;
+        padding: 0 11px 9px;
+        overflow: hidden;
+        color: var(--p-muted);
+        font-size: 11px;
+        line-height: 1.65;
+        overflow-wrap: anywhere;
+        -webkit-box-orient: vertical;
+        -webkit-line-clamp: 2;
+      }
+
+      .chllm-activity-record-detail {
+        display: flex;
+        flex-direction: column;
+        gap: 10px;
+        padding: 11px 12px 13px;
+        background: color-mix(in srgb, var(--p-accent) 1.8%, var(--p-card));
+        border-top: 1px solid var(--p-line);
+      }
+
+      .chllm-activity-detail-grid {
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+        gap: 7px 14px;
+        margin: 0;
+      }
+
+      .chllm-activity-detail-item {
+        min-width: 0;
+      }
+
+      .chllm-activity-detail-item dt {
+        margin: 0 0 1px;
+        color: var(--p-muted);
+        font-size: 9.5px;
+        font-weight: 600;
+        letter-spacing: 0.03em;
+        line-height: 1.5;
+      }
+
+      .chllm-activity-detail-item dd {
+        margin: 0;
+        color: var(--p-text);
+        font-size: 11px;
+        line-height: 1.6;
+        overflow-wrap: anywhere;
+      }
+
+      .chllm-activity-detail-label {
+        margin-bottom: 5px;
+        color: var(--p-muted);
+        font-size: 10px;
+        font-weight: 700;
+        letter-spacing: 0.03em;
+        line-height: 1.5;
+      }
+
+      .chllm-activity-usage-grid {
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(88px, 1fr));
+        gap: 5px;
+      }
+
+      .chllm-activity-usage-item {
+        display: flex;
+        flex-direction: column;
+        gap: 1px;
+        padding: 6px 8px;
+        background: var(--p-card);
+        border: 1px solid var(--p-line);
+        border-radius: 9px;
+      }
+
+      .chllm-activity-usage-item span {
+        color: var(--p-muted);
+        font-size: 9.5px;
+        line-height: 1.5;
+      }
+
+      .chllm-activity-usage-item strong {
+        color: var(--p-text);
+        font-size: 12px;
+        font-variant-numeric: tabular-nums;
+        font-weight: 700;
+        line-height: 1.5;
+      }
+
+      .chllm-activity-pre {
+        max-height: 250px;
+        margin: 0;
+        padding: 10px 11px;
+        overflow: auto;
+        color: var(--p-text);
+        font-family: "Cascadia Code", Consolas, "Microsoft YaHei", monospace;
+        font-size: 11px;
+        line-height: 1.75;
+        white-space: pre-wrap;
+        overflow-wrap: anywhere;
+        background: var(--p-bg);
+        border: 1px solid var(--p-line);
+        border-radius: 10px;
+      }
+
+      .chllm-activity-error-block .chllm-activity-pre {
+        color: #b91c1c;
+      }
+
+      .chllm-activity-empty,
+      .chllm-activity-load-error {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 11px;
+        padding: 20px 18px;
+        color: var(--p-muted);
+        background: color-mix(in srgb, var(--p-accent) 2%, var(--p-card));
+        border: 1px dashed var(--p-line);
+        border-radius: 16px;
+      }
+
+      .chllm-activity-load-error {
+        border-style: solid;
+      }
+
+      .chllm-activity-empty-icon {
+        display: inline-flex;
+        flex: none;
+        align-items: center;
+        justify-content: center;
+        width: 38px;
+        height: 38px;
+        color: var(--p-accent);
+        background: var(--p-accent-soft);
+        border-radius: 12px;
+      }
+
+      .chllm-activity-empty strong,
+      .chllm-activity-load-error strong {
+        color: var(--p-text);
+        font-size: 12.5px;
+        font-weight: 700;
+        line-height: 1.5;
+      }
+
+      .chllm-activity-empty p,
+      .chllm-activity-load-error p {
+        max-width: 520px;
+        margin: 2px 0 0;
+        color: var(--p-muted);
+        font-size: 11px;
+        line-height: 1.65;
+      }
+
+      .chllm-activity-empty-actions {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 7px;
+        margin-left: auto;
+      }
+
+      .chllm-activity-load-error > div:nth-child(2) {
+        flex: 1 1 240px;
+        min-width: 0;
+      }
+
+      .chllm-activity-loading {
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        gap: 9px;
+        min-height: 140px;
+        color: var(--p-muted);
+        font-size: 12px;
+        background: var(--p-card);
+        border: 1px dashed var(--p-line);
+        border-radius: 18px;
+      }
+
+      .chllm-activity-spinner {
+        display: inline-block;
+        width: 16px;
+        height: 16px;
+        border: 2px solid var(--p-line);
+        border-top-color: var(--p-accent);
+        border-radius: 50%;
+        animation: chllm-activity-spin 0.8s linear infinite;
+      }
+
+      .chllm-activity-demo-banner,
+      .chllm-activity-error-strip {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 7px;
+        padding: 8px 12px;
+        color: #92400e;
+        font-size: 11px;
+        line-height: 1.6;
+        background: color-mix(in srgb, #f59e0b 12%, transparent);
+        border: 1px solid color-mix(in srgb, #f59e0b 28%, transparent);
+        border-radius: 12px;
+      }
+
+      .chllm-activity-error-strip {
+        color: #b91c1c;
+        background: color-mix(in srgb, #ef4444 9%, transparent);
+        border-color: color-mix(in srgb, #ef4444 25%, transparent);
+      }
+
+      .chllm-activity-footer {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        justify-content: space-between;
+        gap: 5px 16px;
+        padding: 0 2px;
+        color: var(--p-muted);
+        font-size: 10.5px;
+        line-height: 1.6;
+      }
+
+      .chllm-activity-footer-dot {
+        display: inline-block;
+        width: 3px;
+        height: 3px;
+        margin: 0 6px;
+        vertical-align: middle;
+        background: var(--p-accent);
+        border-radius: 50%;
+        opacity: 0.65;
+      }
+
+      .chllm-activity-storage {
+        max-width: 100%;
+        overflow-wrap: anywhere;
+      }
+
+      .chllm-activity-storage code {
+        padding: 1px 5px;
+        color: var(--p-muted);
+        font-family: "Cascadia Code", Consolas, monospace;
+        font-size: 9.5px;
+        background: var(--p-bg);
+        border: 1px solid var(--p-line);
+        border-radius: 5px;
+      }
+
+      @keyframes chllm-activity-spin {
+        to { transform: rotate(360deg); }
+      }
+
+      @keyframes chllm-activity-breathe {
+        0%, 100% { opacity: 0.35; transform: scale(0.86); }
+        50% { opacity: 1; transform: scale(1.1); }
+      }
+
+      @media (max-width: 700px) {
+        .chllm-activity-hero {
+          padding: 19px 18px;
+          border-radius: 20px;
+        }
+
+        .chllm-activity-title {
+          font-size: 22px;
+        }
+
+        .chllm-activity-hero-actions {
+          margin-left: 0;
+        }
+
+        .chllm-activity-panel {
+          padding: 14px 13px 13px;
+          border-radius: 17px;
+        }
+
+        .chllm-activity-empty-actions {
+          width: 100%;
+          margin-left: 0;
+        }
+
+        .chllm-activity-select {
+          max-width: 132px;
+        }
+      }
+
+      @media (prefers-color-scheme: dark) {
+        .chllm-activity-test-badge { color: #fbbf24; }
+        .chllm-activity-kind.is-model_call { color: #c7d2fe; }
+        .chllm-activity-kind.is-cli_call { color: #fde68a; }
+        .chllm-activity-kind.is-delegation { color: #99f6e4; }
+        .chllm-activity-working-chip { color: #86efac; }
+        .chllm-activity-status.is-running { color: #93c5fd; }
+        .chllm-activity-status.is-completed { color: #86efac; }
+        .chllm-activity-status.is-failed { color: #fca5a5; }
+        .chllm-activity-status.is-cancelled { color: #cbd5e1; }
+        .chllm-activity-status.is-interrupted { color: #fde68a; }
+        .chllm-activity-error-block .chllm-activity-pre { color: #fca5a5; }
+        .chllm-activity-demo-banner { color: #fde68a; }
+        .chllm-activity-error-strip { color: #fca5a5; }
+        .chllm-activity-role-chip,
+        .chllm-activity-session-chip,
+        .chllm-activity-btn.is-active,
+        .chllm-activity-btn:hover:not(:disabled) {
+          color: #99f6e4;
+          background: color-mix(in srgb, #0d9488 22%, transparent);
+          border-color: color-mix(in srgb, #5eead4 32%, transparent);
+        }
+        .chllm-activity-empty-icon {
+          color: #99f6e4;
+          background: color-mix(in srgb, #0d9488 20%, transparent);
+        }
+      }
+
+      @media (prefers-reduced-motion: reduce) {
+        .chllm-activity-spinner,
+        .chllm-activity-status.is-running .chllm-activity-status-dot {
+          animation: none;
+        }
+      }
+
     `;
 
     const pulseCss = `
@@ -3662,9 +4749,10 @@ window.__ModuleLoader__.load({
       .chllm-pulse-foot {
         display: flex;
         flex: none;
+        flex-wrap: wrap;
         align-items: center;
         justify-content: space-between;
-        gap: 10px;
+        gap: 4px 10px;
         margin-top: 11px;
         padding-top: 9px;
         border-top: 1px solid var(--dsw-alias-border-l1, #e2e4ee);
@@ -3677,6 +4765,16 @@ window.__ModuleLoader__.load({
         color: var(--dsw-alias-label-secondary, #6b7280);
         font-size: 10px;
         line-height: 1.5;
+      }
+
+      .chllm-pulse-foot-actions {
+        display: flex;
+        flex: 0 1 auto;
+        flex-wrap: wrap;
+        align-items: center;
+        justify-content: flex-end;
+        gap: 2px;
+        margin-left: auto;
       }
 
       .chllm-pulse-foot-dot {
@@ -3866,7 +4964,7 @@ window.__ModuleLoader__.load({
             "div",
             { className: "chllm-sota-intro-row" },
             navigationItems
-              .filter((item) => item.id !== "intro")
+              .filter((item) => item.id !== "intro" && item.id !== "activity")
               .map((item) =>
                 item.id === "workflow"
                   ? h(
@@ -5726,7 +6824,7 @@ window.__ModuleLoader__.load({
       );
     }
 
-    function ComposerPulse({ t, sessionId, useDocumentPortal, openWorkflowStudio }) {
+    function ComposerPulse({ t, sessionId, useDocumentPortal, openWorkflowStudio, openActivityStudio }) {
       const tx =
         typeof t === "function"
           ? t
@@ -6150,6 +7248,13 @@ window.__ModuleLoader__.load({
         }
       }
 
+      function openActivity() {
+        closePopover();
+        if (typeof openActivityStudio === "function") {
+          try { openActivityStudio(); } catch (_error) {}
+        }
+      }
+
       function renderPanelBody() {
         if (!status && loading) {
           return h(
@@ -6250,14 +7355,26 @@ window.__ModuleLoader__.load({
                 h("span", { className: "chllm-pulse-foot-dot", "aria-hidden": true }),
                 tx("pulse.autoRefresh")
               ),
-              typeof openWorkflowStudio === "function"
-                ? h(
-                    "button",
-                    { type: "button", className: "chllm-pulse-open", onClick: openWorkflow },
-                    tx("pulse.openWorkflow"),
-                    h(Icon, { d: ICONS.arrowRight, size: 12 })
-                  )
-                : null
+              h(
+                "div",
+                { className: "chllm-pulse-foot-actions" },
+                typeof openActivityStudio === "function"
+                  ? h(
+                      "button",
+                      { type: "button", className: "chllm-pulse-open", onClick: openActivity },
+                      h(Icon, { d: ICONS.activity, size: 12 }),
+                      tx("pulse.openActivity")
+                    )
+                  : null,
+                typeof openWorkflowStudio === "function"
+                  ? h(
+                      "button",
+                      { type: "button", className: "chllm-pulse-open", onClick: openWorkflow },
+                      tx("pulse.openWorkflow"),
+                      h(Icon, { d: ICONS.arrowRight, size: 12 })
+                    )
+                  : null
+              )
             )
           )
         : null;
@@ -6296,6 +7413,760 @@ window.__ModuleLoader__.load({
         panel
           ? (Portal ? h(Portal, null, panel) : panel)
           : null
+      );
+    }
+    function activityFormatNumber(value, english) {
+      const number = Number.isFinite(value) ? value : 0;
+      try {
+        return new Intl.NumberFormat(english ? "en-US" : "zh-CN").format(number);
+      } catch (_error) {
+        return String(number);
+      }
+    }
+
+    function activityFormatDuration(ms) {
+      if (!Number.isFinite(ms) || ms < 0) return "—";
+      if (ms < 1000) return Math.round(ms) + " ms";
+      const seconds = ms / 1000;
+      if (seconds < 60) return (seconds >= 10 ? Math.round(seconds) : seconds.toFixed(1)) + " s";
+      const minutes = Math.floor(seconds / 60);
+      const rest = Math.round(seconds - minutes * 60);
+      if (minutes < 60) return minutes + "m " + String(rest).padStart(2, "0") + "s";
+      return Math.floor(minutes / 60) + "h " + (minutes % 60) + "m";
+    }
+
+    function activityFormatTime(value, english) {
+      if (!value) return "—";
+      const date = new Date(value);
+      if (Number.isNaN(date.getTime())) return String(value);
+      try {
+        return date.toLocaleString(english ? "en-US" : "zh-CN", {
+          month: "2-digit",
+          day: "2-digit",
+          hour: "2-digit",
+          minute: "2-digit",
+          second: "2-digit",
+          hour12: false
+        });
+      } catch (_error) {
+        return date.toISOString();
+      }
+    }
+
+    function activityRoleLabel(role, tx) {
+      if (!role) return tx("activity.role.unknown");
+      const key = "activity.role." + role;
+      const text = tx(key);
+      return text === key ? role : text;
+    }
+
+    function activityKindLabel(kind, tx) {
+      const key = "activity.kind." + kind;
+      const text = tx(key);
+      return text === key ? String(kind || "") : text;
+    }
+
+    function activityStatusLabel(status, tx) {
+      const key = "activity.status." + status;
+      const text = tx(key);
+      return text === key ? String(status || "") : text;
+    }
+
+    function activityMatchesFilters(record, filters) {
+      if (!record) return false;
+      if (filters.kind && record.kind !== filters.kind) return false;
+      if (filters.role && record.role !== filters.role) return false;
+      if (filters.status && record.status !== filters.status) return false;
+      if (filters.session && record.sessionId !== filters.session && record.parentSessionId !== filters.session) return false;
+      return true;
+    }
+
+    function createActivityDemoPayload() {
+      const now = Date.now();
+      const at = (offsetMs) => new Date(now + offsetMs).toISOString();
+      const usage = (inputTokens, outputTokens, cacheReadTokens, reasoningTokens) => ({
+        inputTokens,
+        outputTokens,
+        cacheReadTokens,
+        cacheWriteTokens: 0,
+        reasoningTokens,
+        totalTokens: inputTokens + outputTokens + cacheReadTokens
+      });
+      const commanderUsage = usage(1200, 300, 800, 100);
+      const executorUsage = usage(2100, 640, 1200, 150);
+      const designerUsage = usage(2500, 900, 500, 80);
+      const reviewerUsage = usage(1400, 260, 800, 80);
+      const totalUsage = {
+        inputTokens: 7200,
+        outputTokens: 2100,
+        cacheReadTokens: 3300,
+        cacheWriteTokens: 0,
+        reasoningTokens: 410,
+        totalTokens: 12600
+      };
+      const duration = { reviewer: 2450, designer: 6120, executor: 3900, delegation: 4820, commander: 1880 };
+      const record = (fields) => ({
+        prompt: null,
+        error: null,
+        finishReason: null,
+        ...fields,
+        finishedAt: fields.finishedAt === null ? null : at(fields.finishedAt),
+        startedAt: at(fields.startedAt)
+      });
+      const records = [
+        record({
+          id: "demo-call-reviewer", kind: "cli_call", role: "reviewer", transport: "cli",
+          model: "k3.2-flash", provider: "kimi-cli", providerName: "Kimi Code CLI", status: "completed",
+          prompt: "请独立审查本次改动：核对接口契约、边界条件、测试证据和未解决风险，并把问题按严重度排序直接反馈给总指挥。",
+          sessionId: "demo-session", parentSessionId: "demo-session", usage: reviewerUsage,
+          durationMs: duration.reviewer, startedAt: -9000, finishedAt: -9000 + duration.reviewer,
+          finishReason: "stop"
+        }),
+        record({
+          id: "demo-call-designer", kind: "cli_call", role: "designer", transport: "cli",
+          model: "MiniMax-M4", provider: "minimax-cli", providerName: "MiniMax Code CLI", status: "completed",
+          prompt: "实现笔记列表页：加载态、空态、错误重试和移动端布局；完成后给出修改文件与验证结果。",
+          sessionId: "demo-session", parentSessionId: "demo-session", usage: designerUsage,
+          durationMs: duration.designer, startedAt: -15000, finishedAt: -15000 + duration.designer,
+          finishReason: "stop"
+        }),
+        record({
+          id: "demo-call-executor", kind: "model_call", role: "executor", transport: "dsh",
+          model: "deepseek-flash", provider: "deepseek-account", providerName: "DeepSeek Account", status: "completed",
+          sessionId: "demo-agent-executor", parentSessionId: "demo-session", agentId: "demo-agent-executor",
+          delegationId: "demo-delegation-executor", attemptId: "demo-attempt-executor", turn: 1, step: 0,
+          usage: executorUsage, durationMs: duration.executor, startedAt: -14800, finishedAt: -14800 + duration.executor,
+          finishReason: "stop"
+        }),
+        record({
+          id: "demo-delegation-executor", kind: "delegation", role: "executor", transport: "dsh",
+          model: "deepseek-flash", provider: "deepseek-account", providerName: "DeepSeek Account", status: "completed",
+          prompt: "实现后端接口 GET /api/notes 并补齐单元测试；输入、输出、错误码按技术方案第 3 节执行，交付时附上测试命令与结果。",
+          sessionId: "demo-session", parentSessionId: "demo-session", agentId: "demo-agent-executor",
+          usage: executorUsage, durationMs: duration.delegation, startedAt: -15000, finishedAt: -15000 + duration.delegation,
+          finishReason: "completed"
+        }),
+        record({
+          id: "demo-call-commander", kind: "model_call", role: "commander", transport: "dsh",
+          model: "kimi-k3.1-pro", provider: "moonshotai-cn", providerName: "Moonshot AI CN", status: "completed",
+          sessionId: "demo-session", parentSessionId: null, attemptId: "demo-attempt-commander", turn: 2, step: 1,
+          usage: commanderUsage, durationMs: duration.commander, startedAt: -21000, finishedAt: -21000 + duration.commander,
+          finishReason: "stop"
+        })
+      ];
+      const row = (model, roles, providers, calls, durationMs, usageData) => ({
+        model, roles, providers, calls, statuses: { completed: calls }, durationMs,
+        usage: usageData, working: false, averageDurationMs: calls ? Math.round(durationMs / calls) : 0
+      });
+      return {
+        ok: true,
+        plugin: "@local/chllm-sota",
+        version: "0.5.0",
+        generatedAt: at(0),
+        storagePath: null,
+        persistenceError: null,
+        totalRecords: records.length,
+        records,
+        summary: {
+          generatedAt: at(0),
+          totals: {
+            modelCalls: 4,
+            delegations: 1,
+            running: 0,
+            completed: 5,
+            failed: 0,
+            cancelled: 0,
+            interrupted: 0,
+            durationMs: duration.reviewer + duration.designer + duration.executor + duration.commander,
+            usage: totalUsage
+          },
+          byModel: [
+            row("kimi-k3.1-pro", ["commander"], ["moonshotai-cn"], 1, duration.commander, commanderUsage),
+            row("deepseek-flash", ["executor"], ["deepseek-account"], 1, duration.executor, executorUsage),
+            row("MiniMax-M4", ["designer"], ["minimax-cli"], 1, duration.designer, designerUsage),
+            row("k3.2-flash", ["reviewer"], ["kimi-cli"], 1, duration.reviewer, reviewerUsage)
+          ],
+          byRole: []
+        }
+      };
+    }
+
+    function ActivityView({ tx, english }) {
+      const translate =
+        typeof tx === "function"
+          ? tx
+          : (key) => dictionaries.zh[key] || dictionaries.en[key] || key;
+      const [payload, setPayload] = React.useState(null);
+      const [loading, setLoading] = React.useState(true);
+      const [error, setError] = React.useState(null);
+      const [kindFilter, setKindFilter] = React.useState("");
+      const [roleFilter, setRoleFilter] = React.useState("");
+      const [statusFilter, setStatusFilter] = React.useState("");
+      const [sessionFilter, setSessionFilter] = React.useState(() => pendingActivitySession || "");
+      const [expandedId, setExpandedId] = React.useState("");
+      const [demoMode, setDemoMode] = React.useState(false);
+      const [refreshTick, setRefreshTick] = React.useState(0);
+      const mountedRef = React.useRef(true);
+      const requestSeqRef = React.useRef(0);
+
+      React.useEffect(() => {
+        mountedRef.current = true;
+        return () => {
+          mountedRef.current = false;
+          requestSeqRef.current += 1;
+        };
+      }, []);
+
+      React.useEffect(() => {
+        pendingActivitySession = null;
+      }, []);
+
+      React.useEffect(() => {
+        if (demoMode) {
+          requestSeqRef.current += 1;
+          setLoading(false);
+          setError(null);
+          return undefined;
+        }
+        const requestId = ++requestSeqRef.current;
+        let disposed = false;
+        setError(null);
+        setLoading(true);
+        setPayload(null);
+        const load = async () => {
+          try {
+            const params = new URLSearchParams();
+            params.set("limit", "200");
+            if (kindFilter) params.set("kind", kindFilter);
+            if (roleFilter) params.set("role", roleFilter);
+            if (statusFilter) params.set("status", statusFilter);
+            if (sessionFilter) params.set("sessionId", sessionFilter);
+            const response = await fetch(RECORDS_URL + "?" + params.toString(), {
+              method: "GET",
+              credentials: "same-origin",
+              cache: "no-store"
+            });
+            let data = null;
+            try { data = await response.json(); } catch (_error) { data = null; }
+            if (!response.ok || !data || data.ok !== true) {
+              throw new Error(data && data.message ? data.message : "HTTP " + response.status);
+            }
+            if (disposed || !mountedRef.current || requestId !== requestSeqRef.current) return;
+            setPayload(data);
+            setError(null);
+          } catch (caught) {
+            if (disposed || !mountedRef.current || requestId !== requestSeqRef.current) return;
+            setError(caught && caught.message ? caught.message : translate("activity.loadError"));
+          } finally {
+            if (!disposed && mountedRef.current && requestId === requestSeqRef.current) setLoading(false);
+          }
+        };
+        void load();
+        const timer = setInterval(() => {
+          if (typeof document !== "undefined" && document.hidden) return;
+          void load();
+        }, 6000);
+        return () => {
+          disposed = true;
+          clearInterval(timer);
+        };
+      }, [kindFilter, roleFilter, statusFilter, sessionFilter, demoMode, refreshTick]);
+
+      const demoPayload = React.useMemo(() => createActivityDemoPayload(), []);
+      const data = demoMode ? demoPayload : payload;
+      const summary = data ? data.summary : null;
+      const totals = summary ? summary.totals : null;
+      const usage = totals && totals.usage ? totals.usage : {};
+      const byModel = summary && Array.isArray(summary.byModel) ? summary.byModel : [];
+      const filters = { kind: kindFilter, role: roleFilter, status: statusFilter, session: sessionFilter };
+      const records = !data
+        ? []
+        : demoMode
+          ? data.records.filter((record) => activityMatchesFilters(record, filters))
+          : data.records;
+      const totalRecords = data ? data.totalRecords || 0 : 0;
+      const hasFilters = Boolean(kindFilter || roleFilter || statusFilter || sessionFilter);
+      const maxModelTokens = Math.max(
+        1,
+        ...byModel.map((row) => (row && row.usage && Number.isFinite(row.usage.totalTokens) ? row.usage.totalTokens : 0))
+      );
+
+      function clearFilters() {
+        setKindFilter("");
+        setRoleFilter("");
+        setStatusFilter("");
+        setSessionFilter("");
+        setExpandedId("");
+      }
+
+      function enableDemo() {
+        clearFilters();
+        setDemoMode(true);
+      }
+
+      function disableDemo() {
+        setDemoMode(false);
+      }
+
+      function refresh() {
+        setRefreshTick((value) => value + 1);
+      }
+
+      function shortenSession(value) {
+        if (!value) return "";
+        return value.length > 30 ? value.slice(0, 12) + "…" + value.slice(-10) : value;
+      }
+
+      function renderSelect(label, value, onChange, options) {
+        return h(
+          "label",
+          { className: "chllm-activity-filter" },
+          h("span", { className: "chllm-activity-filter-label" }, label),
+          h(
+            "select",
+            { className: "chllm-activity-select", value, onChange: (event) => onChange(event.target.value) },
+            options.map((option) => h("option", { key: option.value || "all", value: option.value }, option.label))
+          )
+        );
+      }
+
+      function renderStats() {
+        if (!totals) return null;
+        return h(
+          "div",
+          { className: "chllm-activity-stats", "aria-label": translate("activity.overview") },
+          h(
+            "div",
+            { className: "chllm-activity-stat" },
+            h("span", { className: "chllm-activity-stat-label" }, translate("activity.calls")),
+            h("strong", { className: "chllm-activity-stat-value" }, activityFormatNumber(totals.modelCalls || 0, english)),
+            h("span", { className: "chllm-activity-stat-hint" }, wfFormat(translate("activity.callsHint"), { completed: totals.completed || 0, failed: totals.failed || 0 }))
+          ),
+          h(
+            "div",
+            { className: "chllm-activity-stat" },
+            h("span", { className: "chllm-activity-stat-label" }, translate("activity.delegations")),
+            h("strong", { className: "chllm-activity-stat-value" }, activityFormatNumber(totals.delegations || 0, english)),
+            h("span", { className: "chllm-activity-stat-hint" }, translate("activity.delegationsHint"))
+          ),
+          h(
+            "div",
+            { className: "chllm-activity-stat" },
+            h("span", { className: "chllm-activity-stat-label" }, translate("activity.tokens")),
+            h("strong", { className: "chllm-activity-stat-value" }, activityFormatNumber(usage.totalTokens || 0, english)),
+            h("span", { className: "chllm-activity-stat-hint" }, wfFormat(translate("activity.tokensHint"), {
+              input: activityFormatNumber(usage.inputTokens || 0, english),
+              output: activityFormatNumber(usage.outputTokens || 0, english)
+            }))
+          ),
+          h(
+            "div",
+            { className: "chllm-activity-stat" },
+            h("span", { className: "chllm-activity-stat-label" }, translate("activity.time")),
+            h("strong", { className: "chllm-activity-stat-value" }, activityFormatDuration(totals.durationMs || 0)),
+            h("span", { className: "chllm-activity-stat-hint" }, wfFormat(translate("activity.timeHint"), { running: totals.running || 0 }))
+          )
+        );
+      }
+
+      function renderByModel() {
+        if (!byModel.length) return null;
+        return h(
+          "section",
+          { className: "chllm-activity-panel" },
+          h(
+            "div",
+            { className: "chllm-activity-section-head" },
+            h("h3", { className: "chllm-activity-section-title" }, translate("activity.byModel")),
+            h("span", { className: "chllm-activity-section-hint" }, translate("activity.byModelHint"))
+          ),
+          h(
+            "div",
+            { className: "chllm-activity-model-grid" },
+            byModel.map((row) => {
+              const rowUsage = row.usage || {};
+              const percent = Math.max(2, Math.round(100 * (Number.isFinite(rowUsage.totalTokens) ? rowUsage.totalTokens : 0) / maxModelTokens));
+              return h(
+                "div",
+                { key: row.model || "unknown", className: "chllm-activity-model" },
+                h(
+                  "div",
+                  { className: "chllm-activity-model-top" },
+                  h("strong", { className: "chllm-activity-model-name" }, row.model || "—"),
+                  h("span", { className: "chllm-activity-model-calls" }, wfFormat(translate("activity.modelCalls"), { count: row.calls || 0 }))
+                ),
+                h(
+                  "div",
+                  { className: "chllm-activity-model-roles" },
+                  (row.roles || []).map((role) => h("span", { key: role, className: "chllm-activity-role-chip" }, activityRoleLabel(role, translate))),
+                  row.working ? h("span", { className: "chllm-activity-working-chip" }, translate("activity.working")) : null
+                ),
+                h("div", { className: "chllm-activity-model-bar" }, h("span", { style: { width: percent + "%" } })),
+                h(
+                  "div",
+                  { className: "chllm-activity-model-bottom" },
+                  h("span", { className: "chllm-activity-model-token" }, activityFormatNumber(rowUsage.totalTokens || 0, english) + " tokens"),
+                  h("span", null, activityFormatDuration(row.durationMs || 0))
+                )
+              );
+            })
+          )
+        );
+      }
+
+      function renderUsage(record) {
+        const recordUsage = record.usage;
+        if (!recordUsage || typeof recordUsage !== "object") return null;
+        const fields = [
+          ["activity.usageInput", recordUsage.inputTokens],
+          ["activity.usageOutput", recordUsage.outputTokens],
+          ["activity.usageCacheRead", recordUsage.cacheReadTokens],
+          ["activity.usageCacheWrite", recordUsage.cacheWriteTokens],
+          ["activity.usageReasoning", recordUsage.reasoningTokens],
+          ["activity.usageTotal", recordUsage.totalTokens]
+        ];
+        return h(
+          "div",
+          { className: "chllm-activity-usage" },
+          h("div", { className: "chllm-activity-detail-label" }, translate("activity.usage")),
+          h(
+            "div",
+            { className: "chllm-activity-usage-grid" },
+            fields.map(([key, value]) =>
+              h(
+                "div",
+                { key, className: "chllm-activity-usage-item" },
+                h("span", null, translate(key)),
+                h("strong", null, activityFormatNumber(value || 0, english))
+              )
+            )
+          )
+        );
+      }
+
+      function renderRecord(record) {
+        const isOpen = expandedId === record.id;
+        const statusClass = "is-" + String(record.status || "unknown");
+        const kindClass = "is-" + String(record.kind || "unknown");
+        const promptText = typeof record.prompt === "string" ? record.prompt.trim() : "";
+        const promptExcerpt = promptText.replace(/\s+/g, " ").slice(0, 170);
+        const tokenCount = record.usage && Number.isFinite(record.usage.totalTokens) ? record.usage.totalTokens : null;
+        const details = [];
+        if (record.providerName || record.provider) details.push([translate("activity.provider"), record.providerName || record.provider]);
+        if (record.transport) details.push([translate("activity.transport"), record.transport === "cli" ? "CLI" : "DSH"]);
+        if (record.sessionId) details.push([translate("activity.session"), record.sessionId]);
+        if (record.parentSessionId && record.parentSessionId !== record.sessionId) details.push([translate("activity.parent"), record.parentSessionId]);
+        if (record.agentId) details.push([translate("activity.agent"), record.agentId]);
+        if (record.delegationId) details.push([translate("activity.delegation"), record.delegationId]);
+        if (record.attemptId) details.push([translate("activity.attempt"), record.attemptId]);
+        if (Number.isFinite(record.turn) || Number.isFinite(record.step)) {
+          details.push([translate("activity.turnStep"), `${record.turn === undefined ? "—" : record.turn} / ${record.step === undefined ? "—" : record.step}`]);
+        }
+        details.push([translate("activity.started"), activityFormatTime(record.startedAt, english)]);
+        if (record.finishedAt) details.push([translate("activity.finished"), activityFormatTime(record.finishedAt, english)]);
+        if (record.finishReason) details.push([translate("activity.finishReason"), String(record.finishReason)]);
+
+        return h(
+          "article",
+          { key: record.id, className: "chllm-activity-record " + statusClass + (isOpen ? " is-open" : "") },
+          h(
+            "button",
+            {
+              type: "button",
+              className: "chllm-activity-record-head",
+              "aria-expanded": isOpen ? "true" : "false",
+              onClick: () => setExpandedId(isOpen ? "" : record.id)
+            },
+            h("span", { className: "chllm-activity-kind " + kindClass }, activityKindLabel(record.kind, translate)),
+            h("span", { className: "chllm-activity-record-role" }, activityRoleLabel(record.role, translate)),
+            h("strong", { className: "chllm-activity-record-model" }, record.model || "—"),
+            h(
+              "span",
+              { className: "chllm-activity-status " + statusClass },
+              h("span", { className: "chllm-activity-status-dot", "aria-hidden": true }),
+              activityStatusLabel(record.status, translate)
+            ),
+            record.durationMs !== null && record.durationMs !== undefined
+              ? h("span", { className: "chllm-activity-record-duration" }, activityFormatDuration(record.durationMs))
+              : null,
+            tokenCount !== null
+              ? h("span", { className: "chllm-activity-record-tokens" }, activityFormatNumber(tokenCount, english) + " tokens")
+              : null,
+            h(
+              "span",
+              { className: "chllm-activity-record-chevron" + (isOpen ? " is-open" : ""), "aria-hidden": true },
+              h(Icon, { d: ICONS.chevron, size: 14 })
+            )
+          ),
+          !isOpen && promptText
+            ? h("p", { className: "chllm-activity-record-excerpt" }, promptExcerpt + (promptText.length > 170 ? "…" : ""))
+            : null,
+          isOpen
+            ? h(
+                "div",
+                { className: "chllm-activity-record-detail" },
+                h(
+                  "dl",
+                  { className: "chllm-activity-detail-grid" },
+                  details.map(([label, value]) =>
+                    h(
+                      "div",
+                      { key: label, className: "chllm-activity-detail-item" },
+                      h("dt", null, label),
+                      h("dd", null, String(value))
+                    )
+                  )
+                ),
+                renderUsage(record),
+                record.error
+                  ? h(
+                      "div",
+                      { className: "chllm-activity-error-block" },
+                      h("div", { className: "chllm-activity-detail-label" }, translate("activity.error")),
+                      h("pre", { className: "chllm-activity-pre" }, String(record.error))
+                    )
+                  : null,
+                promptText
+                  ? h(
+                      "div",
+                      { className: "chllm-activity-prompt-block" },
+                      h("div", { className: "chllm-activity-detail-label" }, translate("activity.prompt")),
+                      h("pre", { className: "chllm-activity-pre", tabIndex: 0 }, promptText)
+                    )
+                  : null
+              )
+            : null
+        );
+      }
+
+      function renderRecords() {
+        const kindOptions = [
+          { value: "", label: translate("activity.allKinds") },
+          { value: "model_call", label: translate("activity.kind.model_call") },
+          { value: "cli_call", label: translate("activity.kind.cli_call") },
+          { value: "delegation", label: translate("activity.kind.delegation") }
+        ];
+        const roleOptions = [{ value: "", label: translate("activity.allRoles") }].concat(
+          ["commander", "executor", "reviewer", "designer", "video", "subagent"].map((role) => ({
+            value: role,
+            label: activityRoleLabel(role, translate)
+          }))
+        );
+        const statusOptions = [{ value: "", label: translate("activity.allStatuses") }].concat(
+          ["running", "completed", "failed", "cancelled", "interrupted"].map((item) => ({
+            value: item,
+            label: activityStatusLabel(item, translate)
+          }))
+        );
+        return h(
+          "section",
+          { className: "chllm-activity-panel chllm-activity-records-panel" },
+          h(
+            "div",
+            { className: "chllm-activity-records-head" },
+            h(
+              "div",
+              null,
+              h("h3", { className: "chllm-activity-section-title" }, translate("activity.recordsTitle")),
+              h("p", { className: "chllm-activity-section-hint" }, translate("activity.recordsHint"))
+            ),
+            h(
+              "span",
+              { className: "chllm-activity-records-count" },
+              wfFormat(translate("activity.recordCount"), { shown: records.length, total: totalRecords })
+            )
+          ),
+          h(
+            "div",
+            { className: "chllm-activity-filters" },
+            renderSelect(translate("activity.kind"), kindFilter, (value) => { setKindFilter(value); setExpandedId(""); }, kindOptions),
+            renderSelect(translate("activity.role"), roleFilter, (value) => { setRoleFilter(value); setExpandedId(""); }, roleOptions),
+            renderSelect(translate("activity.status"), statusFilter, (value) => { setStatusFilter(value); setExpandedId(""); }, statusOptions),
+            sessionFilter
+              ? h(
+                  "span",
+                  { className: "chllm-activity-session-chip", title: sessionFilter },
+                  h(Icon, { d: ICONS.activity, size: 12 }),
+                  h("span", null, translate("activity.sessionOnly")),
+                  h("code", null, shortenSession(sessionFilter)),
+                  h(
+                    "button",
+                    {
+                      type: "button",
+                      className: "chllm-activity-session-clear",
+                      "aria-label": translate("activity.clearSession"),
+                      onClick: () => { setSessionFilter(""); setExpandedId(""); }
+                    },
+                    h(Icon, { d: ICONS.close, size: 12 })
+                  )
+                )
+              : null,
+            hasFilters
+              ? h(
+                  "button",
+                  { type: "button", className: "chllm-activity-filter-clear", onClick: clearFilters },
+                  translate("activity.clearFilters")
+                )
+              : null
+          ),
+          records.length
+            ? h("div", { className: "chllm-activity-record-list" }, records.map(renderRecord))
+            : h(
+                "div",
+                { className: "chllm-activity-empty" },
+                h("span", { className: "chllm-activity-empty-icon", "aria-hidden": true }, h(Icon, { d: ICONS.activity, size: 22 })),
+                h(
+                  "div",
+                  null,
+                  h("strong", null, hasFilters || (totalRecords > 0) ? translate("activity.noFilteredTitle") : translate("activity.emptyTitle")),
+                  h(
+                    "p",
+                    null,
+                    hasFilters || (totalRecords > 0) ? translate("activity.noFilteredBody") : translate("activity.emptyBody")
+                  )
+                ),
+                h(
+                  "div",
+                  { className: "chllm-activity-empty-actions" },
+                  hasFilters
+                    ? h("button", { type: "button", className: "chllm-activity-btn", onClick: clearFilters }, translate("activity.clearFilters"))
+                    : null,
+                  !hasFilters && !demoMode && totalRecords === 0
+                    ? h("button", { type: "button", className: "chllm-activity-btn chllm-activity-btn-accent", onClick: enableDemo }, translate("activity.showDemo"))
+                    : null,
+                  !demoMode
+                    ? h(
+                        "button",
+                        { type: "button", className: "chllm-activity-btn", onClick: refresh, disabled: loading },
+                        h(Icon, { d: ICONS.refresh, size: 13 }),
+                        translate("activity.refresh")
+                      )
+                    : null
+                )
+              )
+        );
+      }
+
+      const hero = h(
+        "section",
+        { className: "chllm-activity-hero" },
+        h(
+          "div",
+          { className: "chllm-activity-hero-copy" },
+          h(
+            "span",
+            { className: "chllm-activity-kicker" },
+            h(Icon, { d: ICONS.activity, size: 13 }),
+            translate("activity.kicker")
+          ),
+          h(
+            "div",
+            { className: "chllm-activity-title-row" },
+            h("h2", { className: "chllm-activity-title" }, translate("activity.title")),
+            h("span", { className: "chllm-activity-test-badge" }, translate("activity.testBadge"))
+          ),
+          h("p", { className: "chllm-activity-intro" }, translate("activity.intro"))
+        ),
+        h(
+          "div",
+          { className: "chllm-activity-hero-actions" },
+          h(
+            "button",
+            {
+              type: "button",
+              className: "chllm-activity-btn" + (demoMode ? " is-active" : ""),
+              onClick: demoMode ? disableDemo : enableDemo
+            },
+            h(Icon, { d: demoMode ? ICONS.activity : ICONS.spark, size: 13 }),
+            translate(demoMode ? "activity.showReal" : "activity.showDemo")
+          ),
+          !demoMode
+            ? h(
+                "button",
+                {
+                  type: "button",
+                  className: "chllm-activity-btn",
+                  onClick: refresh,
+                  disabled: loading
+                },
+                h(Icon, { d: ICONS.refresh, size: 13 }),
+                translate("activity.refresh")
+              )
+            : null
+        )
+      );
+
+      let content = null;
+      if (!data) {
+        content = loading
+          ? h(
+              "div",
+              { className: "chllm-activity-loading", role: "status" },
+              h("span", { className: "chllm-activity-spinner", "aria-hidden": true }),
+              h("span", null, translate("activity.loading"))
+            )
+          : h(
+              "div",
+              { className: "chllm-activity-load-error", role: "alert" },
+              h("span", { className: "chllm-activity-empty-icon", "aria-hidden": true }, h(Icon, { d: ICONS.warn, size: 22 })),
+              h("div", null, h("strong", null, translate("activity.loadError")), error ? h("p", null, error) : null),
+              h(
+                "button",
+                { type: "button", className: "chllm-activity-btn chllm-activity-btn-accent", onClick: refresh },
+                translate("activity.retry")
+              )
+            );
+      } else {
+        content = h(
+          React.Fragment,
+          null,
+          demoMode
+            ? h(
+                "div",
+                { className: "chllm-activity-demo-banner" },
+                h(Icon, { d: ICONS.info, size: 14 }),
+                h("span", null, translate("activity.demoNote"))
+              )
+            : null,
+          error
+            ? h(
+                "div",
+                { className: "chllm-activity-error-strip", role: "alert" },
+                h(Icon, { d: ICONS.warn, size: 14 }),
+                h("span", null, translate("activity.loadError") + (error ? " · " + error : "")),
+                h("button", { type: "button", className: "chllm-activity-filter-clear", onClick: refresh }, translate("activity.retry"))
+              )
+            : null,
+          renderStats(),
+          renderByModel(),
+          renderRecords(),
+          h(
+            "div",
+            { className: "chllm-activity-footer" },
+            h(
+              "span",
+              null,
+              translate(demoMode ? "activity.demoShort" : "activity.autoRefresh"),
+              h("span", { className: "chllm-activity-footer-dot", "aria-hidden": true }),
+              translate("activity.summaryHint")
+            ),
+            data.storagePath
+              ? h(
+                  "span",
+                  { className: "chllm-activity-storage", title: data.storagePath },
+                  translate("activity.storage"),
+                  h("code", null, data.storagePath)
+                )
+              : null
+          )
+        );
+      }
+
+      return h(
+        "div",
+        { className: "chllm-activity", "aria-busy": loading && !data ? "true" : undefined },
+        hero,
+        content
       );
     }
     function Page({ t, startNewSession }) {
@@ -6507,14 +8378,19 @@ window.__ModuleLoader__.load({
                 "aria-current": activeItem.id === item.id ? "page" : undefined,
                 onClick: () => setActiveId(item.id)
               },
-              item.id === "intro" || item.id === "workflow"
+              item.id === "intro" || item.id === "workflow" || item.id === "activity"
                 ? h(
                     "span",
                     {
-                      className: "chllm-sota-nav-icon" + (item.id === "workflow" ? " is-workflow" : ""),
+                      className:
+                        "chllm-sota-nav-icon" +
+                        (item.id === "workflow" ? " is-workflow" : item.id === "activity" ? " is-activity" : ""),
                       "aria-hidden": true
                     },
-                    h(Icon, { d: item.id === "workflow" ? ICONS.workflow : ICONS.intro, size: 18 })
+                    h(Icon, {
+                      d: item.id === "workflow" ? ICONS.workflow : item.id === "activity" ? ICONS.activity : ICONS.intro,
+                      size: 18
+                    })
                   )
                 : h("img", {
                     className: "chllm-sota-avatar",
@@ -6568,7 +8444,9 @@ window.__ModuleLoader__.load({
             ? h(CharacterView, { character, tx, checking, onRecheck: recheck, sourceNote })
             : activeItem.id === "workflow"
               ? h(WorkflowStudio, { tx, english, startNewSession })
-              : h(IntroView, { tx })
+              : activeItem.id === "activity"
+                ? h(ActivityView, { tx, english })
+                : h(IntroView, { tx })
         ),
         initOpen
           ? h(InitializationDialog, {
@@ -6631,8 +8509,33 @@ window.__ModuleLoader__.load({
         }
       }
 
+      function openActivityStudio(sessionId) {
+        let layout = null;
+        try {
+          layout = (typeof ctx.get === "function" ? ctx.get("layout") : null) || ctx.layout || null;
+        } catch (_error) {
+          layout = null;
+        }
+        if (!layout || typeof layout.selectPanel !== "function") return false;
+        pendingActivitySession = sessionId ? String(sessionId) : null;
+        try {
+          requestView("activity");
+          layout.selectPanel("chllm-sota");
+          return true;
+        } catch (error) {
+          pendingActivitySession = null;
+          requestedView = null;
+          console.warn("chllm-sota: could not open the activity ledger:", error);
+          return false;
+        }
+      }
+
       function ComposerPulseSeat(props) {
-        return h(ComposerPulse, { ...props, openWorkflowStudio });
+        return h(ComposerPulse, {
+          ...props,
+          openWorkflowStudio,
+          openActivityStudio: () => openActivityStudio(props.sessionId)
+        });
       }
 
       ctx.slots.inject("main", () =>
