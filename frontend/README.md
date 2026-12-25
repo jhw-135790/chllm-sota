@@ -13,6 +13,7 @@
 - 页面“配置检测”读取 `GET /plugins/chllm-sota/status`：总指挥/执行者看 DSH 模型路由，审核与 MiniMax 看本机 CLI 命令是否存在，同时显示生图/视频工具状态。“重新检测”即时刷新。
 - 左侧导航底部“初始化”按钮调用 `POST /plugins/chllm-sota/initialize`，同时检测 Windows 上的 Kimi/MiniMax 桌面客户端与 `kimi` / `mcode` 命令，在弹窗中逐项显示状态；只读，不安装、不读取 API Key。
 - 关闭插件会卸载总指挥提示词、`team_delegate`、三个 CLI 外部子代理 provider、状态与初始化接口，并恢复被接管的当前会话；新会话回到 DSH 默认模型。只需在 DSH Plugins 页面切换一次。
+- 后端新增模型工作记录（0.4.0）：写入 `%DSH_HOME%/chllm-sota/activity.jsonl`，记录 DSH 模型调用状态/token/时长、CLI Agent 调用状态/token/时长，以及总指挥发给 executor/reviewer/designer/video 的任务书原文；通过 `GET /plugins/chllm-sota/records` 读取和筛选。暂不包含前端查看页面，字段和用法见 [backend/README.md](../backend/README.md)。
 
 ## 安装和使用
 

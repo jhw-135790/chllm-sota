@@ -1,8 +1,10 @@
 import { execFile, spawn } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
-import { existsSync } from 'node:fs'
+import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs'
+import { homedir } from 'node:os'
 import { extname, isAbsolute, join } from 'node:path'
 import { promisify } from 'node:util'
+import { ActivityLog, addUsage, normalizeUsage } from './activity.js'
 
 /**
  * Host half of the multi-model collaboration plugin.
@@ -18,8 +20,9 @@ import { promisify } from 'node:util'
 
 export const STATUS_PATH = '/plugins/chllm-sota/status'
 export const INITIALIZE_PATH = '/plugins/chllm-sota/initialize'
+export const RECORDS_PATH = '/plugins/chllm-sota/records'
 export const PLUGIN_NAME = '@local/chllm-sota'
-export const PLUGIN_VERSION = '0.3.0'
+export const PLUGIN_VERSION = '0.4.0'
 export const inject = ['llm', 'tools', 'subagents', 'agents']
 
 const DELEGATE_TOOL = 'team_delegate'
@@ -498,6 +501,7 @@ export function parseKimiStreamOutput(stdout) {
   let finalText = ''
   let sessionId = null
   let sawJson = false
+  let usage = null
   for (const line of String(stdout).split(/\r?\n/)) {
     const trimmed = line.trim()
     if (!trimmed) continue
@@ -510,6 +514,9 @@ export function parseKimiStreamOutput(stdout) {
     if (!event || typeof event !== 'object') continue
     sawJson = true
     if (typeof event.session_id === 'string') sessionId = event.session_id
+    if (event.usage && typeof event.usage === 'object') {
+      usage = normalizeUsage(event.usage) || usage
+    }
     if (event.role === 'assistant'
       && typeof event.content === 'string'
       && event.content.trim()
@@ -517,9 +524,9 @@ export function parseKimiStreamOutput(stdout) {
       finalText = event.content
     }
   }
-  if (finalText.trim()) return { ok: true, text: finalText.trim(), sessionId }
-  if (!sawJson && String(stdout).trim()) return { ok: true, text: String(stdout).trim(), sessionId }
-  return { ok: false, error: 'Kimi Code CLI 已结束，但没有返回最终助手文本。', sessionId }
+  if (finalText.trim()) return { ok: true, text: finalText.trim(), sessionId, ...(usage ? { usage } : {}) }
+  if (!sawJson && String(stdout).trim()) return { ok: true, text: String(stdout).trim(), sessionId, ...(usage ? { usage } : {}) }
+  return { ok: false, error: 'Kimi Code CLI 已结束，但没有返回最终助手文本。', sessionId, ...(usage ? { usage } : {}) }
 }
 
 /** Parse MiniMax Code CLI's `mcode exec --output-format json` result. */
@@ -537,9 +544,10 @@ export function parseMinimaxJsonOutput(stdout) {
   const model = result.model && typeof result.model === 'object'
     ? String(result.model.modelId || result.model.id || result.model.providerId || '')
     : ''
+  const usage = normalizeUsage(result.usage)
   if (result.status === 'succeeded') {
-    if (!text) return { ok: false, error: 'MiniMax Code CLI 成功结束但没有返回最终文本。', model }
-    return { ok: true, text, model }
+    if (!text) return { ok: false, error: 'MiniMax Code CLI 成功结束但没有返回最终文本。', model, usage }
+    return { ok: true, text, model, usage }
   }
   let detail = ''
   if (result.error && typeof result.error === 'object') {
@@ -551,7 +559,79 @@ export function parseMinimaxJsonOutput(stdout) {
     ok: false,
     error: `MiniMax Code CLI 返回状态 ${String(result.status || 'unknown')}${detail ? `：${detail}` : ''}`,
     model,
+    usage,
   }
+}
+
+function kimiDataRoot(env = process.env) {
+  return env.KIMI_CODE_HOME || join(env.USERPROFILE || env.HOME || homedir(), '.kimi-code')
+}
+
+function findKimiSessionDir(sessionId, env = process.env) {
+  if (typeof sessionId !== 'string' || !sessionId || /[\\/]/.test(sessionId) || sessionId.includes('..')) return null
+  const root = kimiDataRoot(env)
+  const indexFile = join(root, 'session_index.jsonl')
+  try {
+    if (existsSync(indexFile)) {
+      let found = null
+      for (const line of readFileSync(indexFile, 'utf8').split(/\r?\n/)) {
+        if (!line.trim()) continue
+        try {
+          const entry = JSON.parse(line)
+          if (entry && entry.sessionId === sessionId && typeof entry.sessionDir === 'string') {
+            const candidate = isAbsolute(entry.sessionDir) ? entry.sessionDir : join(root, entry.sessionDir)
+            if (existsSync(candidate)) found = candidate
+          }
+        } catch {}
+      }
+      if (found) return found
+    }
+  } catch {}
+  try {
+    const sessionsRoot = join(root, 'sessions')
+    if (!existsSync(sessionsRoot)) return null
+    for (const entry of readdirSync(sessionsRoot, { withFileTypes: true })) {
+      if (!entry.isDirectory()) continue
+      const candidate = join(sessionsRoot, entry.name, sessionId)
+      if (existsSync(candidate) && statSync(candidate).isDirectory()) return candidate
+    }
+  } catch {}
+  return null
+}
+
+/**
+ * Kimi Code CLI keeps authoritative per-call usage in its session wire log
+ * (agents/<name>/wire.jsonl, event type "usage.record"). Read that log after
+ * the CLI exits so reviewer token accounting does not depend on stream-json
+ * exposing a usage event.
+ */
+export function readKimiUsageByModel(sessionId, env = process.env) {
+  const sessionDir = findKimiSessionDir(sessionId, env)
+  if (!sessionDir) return null
+  const agentsDir = join(sessionDir, 'agents')
+  if (!existsSync(agentsDir)) return null
+  const byModel = {}
+  try {
+    for (const entry of readdirSync(agentsDir, { withFileTypes: true })) {
+      if (!entry.isDirectory()) continue
+      const wireFile = join(agentsDir, entry.name, 'wire.jsonl')
+      if (!existsSync(wireFile)) continue
+      for (const line of readFileSync(wireFile, 'utf8').split(/\r?\n/)) {
+        if (!line.trim()) continue
+        let event
+        try { event = JSON.parse(line) } catch { continue }
+        if (!event || event.type !== 'usage.record' || !event.usage) continue
+        const usage = normalizeUsage(event.usage)
+        if (!usage) continue
+        const model = typeof event.model === 'string' && event.model.trim() ? event.model.trim() : 'kimi-default'
+        byModel[model] = addUsage(byModel[model], usage)
+      }
+    }
+  } catch {
+    return null
+  }
+  const usage = Object.values(byModel).reduce((total, entry) => addUsage(total, entry), null)
+  return usage ? { usage, byModel } : null
 }
 
 /**
@@ -568,9 +648,48 @@ export function runCliAgent({
   spawnCommand = spawnResolvedCommand,
   env = process.env,
   timeoutMs = spec.timeoutMs || CLI_DEFAULT_TIMEOUT_MS,
+  ledger = null,
+  parentSessionId = null,
 }) {
   if (signal && signal.aborted) throw new Error('CLI 任务在启动前已被取消。')
   const invocation = buildCliInvocation(spec, task)
+  const id = randomUUID()
+  const cliName = spec.cli === 'kimi' ? 'Kimi Code CLI' : 'MiniMax Code CLI'
+  const initialModel = spec.cli === 'kimi'
+    ? (spec.cliModel || 'k3.2-flash')
+    : (spec.cliModel || 'cli-default')
+  const record = ledger
+    ? ledger.startRecord({
+        id: `cli-${id}`,
+        kind: 'cli_call',
+        role: roleId,
+        transport: 'cli',
+        cli: spec.cli,
+        model: initialModel,
+        provider: spec.cli === 'kimi' ? 'kimi-cli' : 'minimax-cli',
+        providerName: cliName,
+        prompt: String(task ?? ''),
+        sessionId: parentSessionId,
+        parentSessionId,
+        agentId: id,
+        executable,
+      })
+    : null
+  const recordId = record ? record.id : null
+
+  function recordOutcome(status, extra = {}) {
+    if (!ledger || !recordId) return
+    try {
+      const patch = { status }
+      if (extra.error !== undefined) patch.error = extra.error
+      if (extra.usage !== undefined && extra.usage !== null) patch.usage = extra.usage
+      if (extra.usageByModel) patch.usageByModel = extra.usageByModel
+      if (extra.model) patch.model = extra.model
+      if (extra.finishReason) patch.finishReason = extra.finishReason
+      ledger.finishRecord(recordId, patch)
+    } catch {}
+  }
+
   let child
   try {
     child = spawnCommand(executable, invocation.args, {
@@ -580,10 +699,11 @@ export function runCliAgent({
       windowsHide: true,
     })
   } catch (error) {
-    throw new Error(`无法启动 ${spec.cli} CLI：${readableError(error)}`)
+    const message = `无法启动 ${spec.cli} CLI：${readableError(error)}`
+    recordOutcome('failed', { error: message })
+    throw new Error(message)
   }
 
-  const id = randomUUID()
   let settled = false
   let timedOut = false
   let aborted = false
@@ -626,14 +746,17 @@ export function runCliAgent({
     if (forceTimer) clearTimeout(forceTimer)
     if (signal) signal.removeEventListener('abort', onAbort)
     if (spawnError) {
+      const diagnostic = truncateUtf8(`启动 ${spec.cli} CLI 失败：${readableError(spawnError)}`, 4000)
+      recordOutcome('failed', { error: diagnostic })
       resolveResult({
         output: [],
         stopReason: 'error',
-        diagnostic: truncateUtf8(`启动 ${spec.cli} CLI 失败：${readableError(spawnError)}`, 4000),
+        diagnostic,
       })
       return
     }
     if (aborted || cancelledByDispose) {
+      recordOutcome('cancelled', { error: 'CLI 任务已取消。' })
       resolveResult({
         output: [],
         stopReason: 'aborted',
@@ -642,34 +765,59 @@ export function runCliAgent({
       return
     }
     if (timedOut) {
+      const diagnostic = truncateUtf8(`${spec.cli} CLI 执行超时（${Math.round(timeoutMs / 1000)} 秒）。`, 4000)
+      recordOutcome('failed', { error: diagnostic })
       resolveResult({
         output: [],
         stopReason: 'error',
-        diagnostic: truncateUtf8(`${spec.cli} CLI 执行超时（${Math.round(timeoutMs / 1000)} 秒）。`, 4000),
+        diagnostic,
       })
       return
     }
     const parsed = invocation.outputKind === 'kimi-stream-json'
       ? parseKimiStreamOutput(stdout)
       : parseMinimaxJsonOutput(stdout)
+    let usedModel = initialModel
+    if (spec.cli === 'minimax' && parsed.model) usedModel = parsed.model
+    let usage = parsed.usage || null
+    let usageByModel = null
+    if (ledger && invocation.outputKind === 'kimi-stream-json' && parsed.sessionId) {
+      const wireUsage = readKimiUsageByModel(parsed.sessionId, env)
+      if (wireUsage) {
+        usage = wireUsage.usage
+        usageByModel = wireUsage.byModel
+      }
+    }
+    if (!usageByModel && usage && usedModel) usageByModel = { [usedModel]: usage }
     const exitInfo = typeof code === 'number' ? `退出码 ${code}` : `终止信号 ${exitSignal || 'unknown'}`
     if (code !== 0) {
+      const diagnostic = truncateUtf8(`${spec.cli} CLI 执行失败（${exitInfo}）。${stderrTail.trim() ? `\n${stderrTail.trim()}` : ''}`, 4000)
+      recordOutcome('failed', {
+        error: diagnostic,
+        usage,
+        usageByModel,
+        model: usedModel,
+        finishReason: `exit-${String(code)}`,
+      })
       resolveResult({
         output: parsed.ok ? [{ type: 'text', text: parsed.text }] : [],
         stopReason: 'error',
-        diagnostic: truncateUtf8(`${spec.cli} CLI 执行失败（${exitInfo}）。${stderrTail.trim() ? `\n${stderrTail.trim()}` : ''}`, 4000),
+        diagnostic,
       })
       return
     }
     if (!parsed.ok) {
       const extra = stdoutTruncated ? ' CLI 输出过大，已截断解析。' : ''
+      const diagnostic = truncateUtf8(`${parsed.error}${extra}${stderrTail.trim() ? `\n${stderrTail.trim()}` : ''}`, 4000)
+      recordOutcome('failed', { error: diagnostic, usage, usageByModel, model: usedModel })
       resolveResult({
         output: [],
         stopReason: 'error',
-        diagnostic: truncateUtf8(`${parsed.error}${extra}${stderrTail.trim() ? `\n${stderrTail.trim()}` : ''}`, 4000),
+        diagnostic,
       })
       return
     }
+    recordOutcome('completed', { usage, usageByModel, model: usedModel, finishReason: 'completed' })
     resolveResult({ output: [{ type: 'text', text: parsed.text }], stopReason: 'completed' })
   }
 
@@ -734,6 +882,7 @@ export function createCliSubagentProvider({
   spawnCommand = spawnResolvedCommand,
   env = process.env,
   platform = process.platform,
+  ledger = null,
 }) {
   const command = spec.cli === 'kimi' ? 'kimi' : 'mcode'
   return {
@@ -762,6 +911,8 @@ export function createCliSubagentProvider({
         spawnCommand,
         env,
         timeoutMs: spec.timeoutMs || CLI_DEFAULT_TIMEOUT_MS,
+        ledger,
+        parentSessionId: request.parent ? request.parent.id : null,
       })
     },
   }
@@ -836,6 +987,22 @@ function makeDelegateTool(ctx, definitions, state) {
         throw new Error(`角色 ${args.role} 尚未就绪：${role ? role.reason : '模型路由或 CLI 未解析'}。`)
       }
       const isCli = role.transport === 'cli'
+      let delegationId = null
+      if (!isCli) {
+        const delegation = state.activity.startRecord({
+          kind: 'delegation',
+          role: args.role,
+          transport: 'dsh',
+          model: role.model,
+          modelName: role.modelName,
+          provider: role.provider,
+          providerName: role.providerName,
+          prompt: args.task,
+          sessionId: parent.id,
+          parentSessionId: parent.id,
+        })
+        delegationId = delegation.id
+      }
       const request = isCli
         ? {
             provider: role.subagentProvider,
@@ -864,7 +1031,37 @@ function makeDelegateTool(ctx, definitions, state) {
       try {
         started = await ctx.subagents.startActivation(request)
       } catch (error) {
-        throw new Error(`委派给 ${args.role}（${isCli ? role.providerName : 'DSH 原生子代理'}）失败：${readableError(error)}`)
+        const message = `委派给 ${args.role}（${isCli ? role.providerName : 'DSH 原生子代理'}）失败：${readableError(error)}`
+        if (delegationId) state.activity.finishRecord(delegationId, { status: 'failed', error: message })
+        throw new Error(message)
+      }
+      if (delegationId) {
+        state.activity.updateRecord(delegationId, {
+          ...(started.childId ? { agentId: started.childId } : {}),
+          ...(started.name ? { name: started.name } : {}),
+        })
+        if (started.childId) {
+          state.workerDelegations.set(started.childId, { role: args.role, delegationId })
+          state.activity.assignAgentRole(started.childId, args.role, delegationId)
+          state.activity.recomputeDelegationUsage(delegationId)
+        }
+        if (started.result && typeof started.result.then === 'function') {
+          started.result.then((result) => {
+            state.activity.recomputeDelegationUsage(delegationId)
+            const status = result && result.stopReason === 'completed'
+              ? 'completed'
+              : result && result.stopReason === 'aborted'
+                ? 'cancelled'
+                : 'failed'
+            state.activity.finishRecord(delegationId, {
+              status,
+              ...(result && result.stopReason ? { finishReason: result.stopReason } : {}),
+              ...(status === 'failed' ? { error: (result && result.diagnostic) || '子代理未成功完成。' } : {}),
+            })
+          }, (error) => {
+            state.activity.finishRecord(delegationId, { status: 'failed', error: readableError(error) })
+          })
+        }
       }
       return {
         kind: 'activation',
@@ -1098,6 +1295,13 @@ export async function detectLocalEnvironment({
   }
 }
 
+/** Default JSONL ledger lives outside the repository, in the DSH home. */
+export function defaultActivityPath(env = process.env) {
+  const home = nonEmptyString(env.DSH_HOME)
+    || join(nonEmptyString(env.USERPROFILE) || nonEmptyString(env.HOME) || homedir(), '.dsh')
+  return join(home, 'chllm-sota', 'activity.jsonl')
+}
+
 /**
  * DSH host entry. Called once when the bundle is enabled in the Plugins page
  * and disposed when it is disabled; all runtime effects are owned by ctx.
@@ -1145,6 +1349,17 @@ export async function apply(ctx, rawConfig = {}, options = {}) {
       else console.warn('chllm-sota:', ...args)
     } catch {}
   }
+
+  const activity = options.activity || new ActivityLog({
+    path: Object.prototype.hasOwnProperty.call(options, 'activityPath')
+      ? options.activityPath
+      : defaultActivityPath(),
+    onWriteError: (error) => log('warn', 'activity log write failed:', readableError(error)),
+  })
+  state.activity = activity
+  const activeAttempts = new Map()
+  const workerDelegations = new Map()
+  state.workerDelegations = workerDelegations
 
   function disposeManagedAgent(agent, restoreModel) {
     const entry = managed.get(agent.id)
@@ -1205,6 +1420,87 @@ export async function apply(ctx, rawConfig = {}, options = {}) {
     }
   }
 
+  function roleForAgent(agent) {
+    if (isOrdinaryRootAgent(agent)) return { role: 'commander', delegationId: null }
+    return workerDelegations.get(agent.id) || { role: 'subagent', delegationId: null }
+  }
+
+  // Observe every DSH model attempt (commander and native subagents). CLI
+  // agents run outside DSH's LLM loop and are recorded by runCliAgent instead.
+  ctx.on('agent/assistant-stream', ({ agent, frame }) => {
+    try {
+      if (!agent || !frame || frame.attemptId === undefined) return
+      const key = `${agent.id}:${String(frame.attemptId)}`
+      if (frame.type === 'start') {
+        const previous = activeAttempts.get(key)
+        if (previous) {
+          activity.finishRecord(previous.recordId, { status: 'interrupted', error: '模型尝试被新的尝试替换。' })
+        }
+        const selection = agent.model && typeof agent.model.current === 'function' ? agent.model.current() : undefined
+        const info = roleForAgent(agent)
+        const record = activity.startRecord({
+          kind: 'model_call',
+          role: info.role,
+          transport: 'dsh',
+          model: selection && selection.model ? selection.model : 'unknown',
+          provider: selection && selection.provider ? selection.provider : null,
+          reasoningEffort: selection && selection.reasoningEffort ? selection.reasoningEffort : null,
+          sessionId: agent.id,
+          parentSessionId: agent.session && agent.session.header ? agent.session.header.parentSession || null : null,
+          agentId: agent.id,
+          delegationId: info.delegationId || null,
+          attemptId: String(frame.attemptId),
+          turn: frame.turn,
+          step: frame.step,
+        })
+        activeAttempts.set(key, {
+          recordId: record.id,
+          usage: null,
+          finishReason: null,
+          failureMessage: null,
+        })
+        return
+      }
+      const active = activeAttempts.get(key)
+      if (!active) return
+      if (frame.type === 'chunk') {
+        const chunk = frame.chunk
+        if (chunk && chunk.type === 'usage') {
+          active.usage = normalizeUsage(chunk.usage) || active.usage
+        } else if (chunk && chunk.type === 'finish') {
+          active.finishReason = chunk.reason && chunk.reason.kind ? chunk.reason.kind : 'unknown'
+          if (chunk.reason && chunk.reason.failure && chunk.reason.failure.message) {
+            active.failureMessage = chunk.reason.failure.message
+          }
+        }
+        return
+      }
+      if (frame.type !== 'end') return
+      activeAttempts.delete(key)
+      let status = 'completed'
+      if (active.finishReason === 'error') status = 'failed'
+      else if (active.finishReason === 'aborted') status = 'cancelled'
+      else if (active.finishReason === 'max-tokens') status = 'completed'
+      else if (frame.outcome && frame.outcome.kind === 'abandoned') status = 'cancelled'
+      else if (frame.outcome && frame.outcome.eventType === 'assistant/attempt' && !active.finishReason) status = 'failed'
+      const error = status === 'failed'
+        ? (active.failureMessage || '模型调用失败或未产生可用结果。')
+        : (status === 'cancelled' ? active.failureMessage || null : null)
+      activity.finishRecord(active.recordId, {
+        status,
+        ...(active.usage ? { usage: active.usage } : {}),
+        ...(active.finishReason ? { finishReason: active.finishReason } : {}),
+        ...(error ? { error } : {}),
+      })
+      const info = workerDelegations.get(agent.id)
+      if (info && info.delegationId && active.usage) {
+        activity.addUsage(info.delegationId, active.usage)
+      }
+    } catch (error) {
+      log('warn', 'activity stream hook failed:', readableError(error))
+    }
+  })
+
   ctx.on('agent/created', async ({ agent }) => {
     if (!isOrdinaryRootAgent(agent)) return
     try { await state.refresh() } catch (error) { log('warn', 'catalog refresh failed:', readableError(error)) }
@@ -1242,6 +1538,7 @@ export async function apply(ctx, rawConfig = {}, options = {}) {
       ...(typeof options.cliSpawnCommand === 'function' ? { spawnCommand: options.cliSpawnCommand } : {}),
       ...(options.cliEnv ? { env: options.cliEnv } : {}),
       ...(options.cliPlatform ? { platform: options.cliPlatform } : {}),
+      ledger: activity,
     })
     ctx.effect(
       () => ctx.subagents.registerProvider(provider),
@@ -1256,6 +1553,16 @@ export async function apply(ctx, rawConfig = {}, options = {}) {
       if (managed.has(agent.id)) disposeManagedAgent(agent, true)
     }
     managed.clear()
+    for (const active of activeAttempts.values()) {
+      try {
+        activity.finishRecord(active.recordId, {
+          status: 'interrupted',
+          ...(active.usage ? { usage: active.usage } : {}),
+          error: '多模型协作插件已停用，未收到模型结束事件。',
+        })
+      } catch {}
+    }
+    activeAttempts.clear()
   }, 'chllm-sota: managed sessions')
 
   // Read-only status for the plugin page's configuration checks. It contains
@@ -1284,6 +1591,59 @@ export async function apply(ctx, rawConfig = {}, options = {}) {
         })()
       },
     }), 'chllm-sota: status route')
+
+    webCtx.effect(() => webCtx.webServer.register({
+      kind: 'exact',
+      path: RECORDS_PATH,
+      handler: (req, res) => {
+        if (req.method !== 'GET') {
+          writeJson(res, 405, { ok: false, error: 'method-not-allowed' })
+          return undefined
+        }
+        let url
+        try {
+          url = new URL(req.url || '/', 'http://dsh.local')
+        } catch {
+          writeJson(res, 400, { ok: false, error: 'invalid-url' })
+          return undefined
+        }
+        const id = url.searchParams.get('id')
+        if (id) {
+          const record = activity.get(id)
+          if (!record) {
+            writeJson(res, 404, { ok: false, error: 'record-not-found' })
+            return undefined
+          }
+          writeJson(res, 200, { ok: true, plugin: PLUGIN_NAME, version: PLUGIN_VERSION, record })
+          return undefined
+        }
+        const limitParam = Number.parseInt(url.searchParams.get('limit') || '100', 10)
+        const offsetParam = Number.parseInt(url.searchParams.get('offset') || '0', 10)
+        const limit = Number.isFinite(limitParam) ? Math.min(500, Math.max(1, limitParam)) : 100
+        const offset = Number.isFinite(offsetParam) ? Math.max(0, offsetParam) : 0
+        const filters = {
+          limit,
+          offset,
+          kind: url.searchParams.get('kind') || undefined,
+          role: url.searchParams.get('role') || undefined,
+          model: url.searchParams.get('model') || undefined,
+          status: url.searchParams.get('status') || undefined,
+          sessionId: url.searchParams.get('sessionId') || undefined,
+        }
+        writeJson(res, 200, {
+          ok: true,
+          plugin: PLUGIN_NAME,
+          version: PLUGIN_VERSION,
+          generatedAt: new Date().toISOString(),
+          storagePath: activity.path,
+          persistenceError: activity.persistenceError,
+          summary: activity.summary(),
+          totalRecords: activity.records.size,
+          records: activity.list(filters),
+        })
+        return undefined
+      },
+    }), 'chllm-sota: activity records route')
 
     webCtx.effect(() => webCtx.webServer.register({
       kind: 'exact',
