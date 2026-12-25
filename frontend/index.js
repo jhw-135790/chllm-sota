@@ -25,7 +25,7 @@ export const WORKFLOWS_PATH = '/plugins/chllm-sota/workflows'
 export const RECORDS_PATH = '/plugins/chllm-sota/records'
 export const SESSION_STATUS_PATH = '/plugins/chllm-sota/session-status'
 export const PLUGIN_NAME = '@local/chllm-sota'
-export const PLUGIN_VERSION = '0.5.0'
+export const PLUGIN_VERSION = '0.5.1'
 export const inject = ['llm', 'tools', 'subagents', 'agents']
 
 const DELEGATE_TOOL = 'team_delegate'
@@ -89,6 +89,32 @@ export const DEFAULT_ROLES = Object.freeze({
     cliPermission: 'full',
     reasoningEffort: 'high',
   },
+})
+
+/**
+ * Installation guidance attached to the initial environment check. Desktop
+ * apps and the workflow CLIs are separate products: having the Chat / Code
+ * GUI open does not make `kimi` or `mcode` available on the command line.
+ */
+export const CLI_GUIDES = Object.freeze({
+  kimi: Object.freeze({
+    name: 'Kimi Code CLI',
+    command: 'kimi',
+    docsUrl: 'https://www.kimi.ai/zh-hans/help/kimi-code/cli-getting-started',
+    install: 'irm https://code.kimi.com/kimi-code/install.ps1 | iex',
+    npm: 'npm install -g @moonshot-ai/kimi-code',
+    note: 'Windows 首次使用前还需安装 Git for Windows。',
+    noteEn: 'On Windows, install Git for Windows before the first run.',
+  }),
+  minimax: Object.freeze({
+    name: 'MiniMax Code CLI',
+    command: 'mcode',
+    docsUrl: 'https://code.minimax.cn/docs/cli/quick-start',
+    install: 'irm https://filecdn.minimax.chat/public/install.ps1 | iex',
+    npm: 'npm install -g @minimax-ai/code',
+    note: '安装后通常需要重新打开终端并登录。',
+    noteEn: 'After installing, open a new terminal and sign in.',
+  }),
 })
 
 export const DEFAULT_WORKFLOW_ID = 'standard'
@@ -300,35 +326,117 @@ function nonEmptyString(value) {
   return typeof value === 'string' && value.trim() ? value.trim() : undefined
 }
 
-/** Resolve a CLI command on PATH without invoking a shell. */
-export function findExecutable(command, {
-  platform = process.platform,
-  env = process.env,
-  exists = existsSync,
-} = {}) {
-  const requested = nonEmptyString(command)
-  if (!requested) return null
-  const hasDirectory = isAbsolute(requested) || requested.includes('/') || requested.includes('\\')
-  if (hasDirectory) return exists(requested) ? requested : null
-
-  const pathValue = env.PATH || env.Path || env.path || ''
-  const directories = pathValue
+function splitSearchPath(value, platform) {
+  return String(value || '')
     .split(platform === 'win32' ? ';' : ':')
     .map((entry) => entry.trim().replace(/^"(.*)"$/, '$1'))
     .filter(Boolean)
+}
+
+/**
+ * Directories worth probing when a CLI was installed after DSH started and its
+ * installer widened the user PATH. DSH keeps the environment it launched with,
+ * so a fresh status read should still find the standard install locations.
+ */
+export function commonCliDirectories({
+  platform = process.platform,
+  env = process.env,
+} = {}) {
+  const dirs = []
+  const add = (...segments) => {
+    if (segments.every((segment) => typeof segment === 'string' && segment.trim())) {
+      dirs.push(join(...segments))
+    }
+  }
+  const home = nonEmptyString(env.USERPROFILE) || nonEmptyString(env.HOME) || homedir()
+  const appData = nonEmptyString(env.APPDATA)
+  const localAppData = nonEmptyString(env.LOCALAPPDATA)
+  if (platform === 'win32') {
+    if (appData) add(appData, 'npm')
+    if (localAppData) {
+      add(localAppData, 'pnpm')
+      add(localAppData, 'Yarn', 'bin')
+      add(localAppData, 'Microsoft', 'WinGet', 'Links')
+      add(localAppData, 'Programs', 'Kimi Code', 'bin')
+      add(localAppData, 'Programs', 'MiniMax Code CLI', 'bin')
+    }
+    add(home, '.kimi-code', 'bin')
+    add(home, '.kimi-code')
+    add(home, '.minimax-code', 'bin')
+    add(home, '.minimax-code')
+    add(home, '.bun', 'bin')
+    add(home, '.local', 'bin')
+    add(home, '.volta', 'bin')
+    add(home, 'scoop', 'shims')
+    if (nonEmptyString(env.ProgramData)) add(env.ProgramData, 'chocolatey', 'bin')
+  } else {
+    add(home, '.kimi-code', 'bin')
+    add(home, '.kimi-code')
+    add(home, '.minimax-code', 'bin')
+    add(home, '.minimax-code')
+    add(home, '.local', 'bin')
+    add(home, '.npm-global', 'bin')
+    add(home, '.bun', 'bin')
+    add('/usr/local/bin')
+    if (platform === 'darwin') add('/opt/homebrew/bin')
+  }
+  if (nonEmptyString(env.NPM_CONFIG_PREFIX)) {
+    add(env.NPM_CONFIG_PREFIX)
+    add(env.NPM_CONFIG_PREFIX, 'bin')
+  }
+  if (nonEmptyString(env.PNPM_HOME)) add(env.PNPM_HOME)
+  if (nonEmptyString(env.BUN_INSTALL)) add(env.BUN_INSTALL, 'bin')
+  if (nonEmptyString(env.VOLTA_HOME)) add(env.VOLTA_HOME, 'bin')
+  if (nonEmptyString(env.KIMI_INSTALL_DIR)) add(env.KIMI_INSTALL_DIR, 'bin')
+  if (nonEmptyString(env.MCODE_INSTALL_DIR)) add(env.MCODE_INSTALL_DIR)
+  return [...new Set(dirs)]
+}
+
+function locateExecutable(command, {
+  platform = process.platform,
+  env = process.env,
+  exists = existsSync,
+  extraDirs,
+} = {}) {
+  const requested = nonEmptyString(command)
+  if (!requested) return { path: null, source: null }
+  const hasDirectory = isAbsolute(requested) || requested.includes('/') || requested.includes('\\')
+  if (hasDirectory) {
+    return exists(requested) ? { path: requested, source: 'explicit' } : { path: null, source: null }
+  }
+
+  const fromPath = splitSearchPath(env.PATH || env.Path || env.path, platform)
+  const extras = extraDirs === undefined
+    ? commonCliDirectories({ platform, env })
+    : Array.from(extraDirs || [])
+  const search = []
+  const seen = new Set()
+  for (const [source, directories] of [['path', fromPath], ['common', extras]]) {
+    for (const directory of directories) {
+      const key = platform === 'win32' ? String(directory).toLowerCase() : String(directory)
+      if (!key || seen.has(key)) continue
+      seen.add(key)
+      search.push({ directory, source })
+    }
+  }
   const extensions = platform === 'win32'
-    ? (env.PATHEXT || '.COM;.EXE;.BAT;.CMD').split(';').filter(Boolean)
+    ? (nonEmptyString(env.PATHEXT) || '.COM;.EXE;.BAT;.CMD').split(';').filter(Boolean)
     : ['']
   const names = platform === 'win32' && !extname(requested)
     ? [requested, ...extensions.map((extension) => requested + extension.toLowerCase())]
     : [requested]
-  for (const directory of directories) {
+  for (const { directory, source } of search) {
     for (const name of names) {
       const candidate = join(directory, name)
-      if (exists(candidate)) return candidate
+      if (exists(candidate)) return { path: candidate, source }
     }
   }
-  return null
+  return { path: null, source: null }
+}
+
+/** Resolve a CLI command on PATH or a standard install directory without a shell. */
+export function findExecutable(command, options = {}) {
+  return locateExecutable(command, options).path || null
 }
 
 /**
@@ -340,19 +448,22 @@ export function detectCliAgents({
   platform = process.platform,
   env = process.env,
   exists = existsSync,
+  extraDirs,
 } = {}) {
-  const kimiPath = findExecutable('kimi', { platform, env, exists })
-  const minimaxPath = findExecutable('mcode', { platform, env, exists })
+  const kimi = locateExecutable('kimi', { platform, env, exists, extraDirs })
+  const minimax = locateExecutable('mcode', { platform, env, exists, extraDirs })
   return {
     kimi: {
       command: 'kimi',
-      available: Boolean(kimiPath),
-      path: kimiPath || null,
+      available: Boolean(kimi.path),
+      path: kimi.path || null,
+      source: kimi.source || null,
     },
     minimax: {
       command: 'mcode',
-      available: Boolean(minimaxPath),
-      path: minimaxPath || null,
+      available: Boolean(minimax.path),
+      path: minimax.path || null,
+      source: minimax.source || null,
     },
   }
 }
@@ -578,8 +689,46 @@ export async function discoverCatalog(llm) {
   return rows
 }
 
+/**
+ * Canonical forms for tolerant model matching. DSH provider bundles differ in
+ * how they spell the same model (`kimi-k3.1-pro` vs a `kimi-coding` provider's
+ * `k3.1-pro`, or a display name like "Kimi K3.1 Pro"). Exact ids still win;
+ * vendor prefixes, separators and display-name spacing are only tie-breakers.
+ */
+function modelKeyForms(value) {
+  const raw = nonEmptyString(value)
+  if (!raw) return []
+  const lower = raw.toLowerCase()
+  const tail = lower.includes('/') ? lower.slice(lower.lastIndexOf('/') + 1) : lower
+  const hyphenated = tail.replace(/[_/\s]+/g, '-').replace(/-+/g, '-').replace(/^-|-$/g, '')
+  const compact = tail.replace(/[^a-z0-9]+/g, '')
+  const vendor = /^(?:kimi|moonshotai|moonshot|deepseek|minimax)[-_]?/
+  const forms = new Set()
+  for (const form of [tail, hyphenated, compact]) {
+    if (!form) continue
+    forms.add(form)
+    const withoutVendor = form.replace(vendor, '')
+    if (withoutVendor) forms.add(withoutVendor)
+  }
+  return [...forms]
+}
+
+function matchModelCandidate(specModel, model) {
+  const requested = String(specModel || '').trim().toLowerCase()
+  const id = String(model && model.id || '').trim().toLowerCase()
+  const name = String(model && model.name || '').trim().toLowerCase()
+  if (!requested || !id) return null
+  if (requested === id || (name && requested === name)) return { rank: 0, kind: 'exact' }
+  const requestedForms = modelKeyForms(specModel)
+  const idForms = new Set(modelKeyForms(id))
+  if (requestedForms.some((form) => idForms.has(form))) return { rank: 1, kind: 'alias' }
+  const nameForms = new Set(modelKeyForms(name))
+  if (name && requestedForms.some((form) => nameForms.has(form))) return { rank: 2, kind: 'alias' }
+  return null
+}
+
 function pickModel(spec, catalog) {
-  const modelIds = [...new Set(spec.models.map((id) => id.toLowerCase()))]
+  const requestedModels = [...new Set(spec.models || [])]
   const byPreference = []
   if (spec.provider !== 'auto') {
     const explicit = catalog.find((provider) => provider.id === spec.provider)
@@ -594,9 +743,16 @@ function pickModel(spec, catalog) {
     }
   }
   for (const provider of byPreference) {
-    for (const modelId of modelIds) {
-      const model = provider.models.find((entry) => entry.id.toLowerCase() === modelId)
-      if (model) return { provider, model }
+    let best
+    for (const model of provider.models || []) {
+      for (const specModel of requestedModels) {
+        const match = matchModelCandidate(specModel, model)
+        if (!match) continue
+        if (!best || match.rank < best.rank) best = { ...match, model, matchedSpecModel: specModel }
+      }
+    }
+    if (best) {
+      return { provider, model: best.model, matchedBy: best.kind, matchedSpecModel: best.matchedSpecModel }
     }
   }
   return undefined
@@ -651,7 +807,7 @@ function resolveCliRole(id, spec, cli) {
     modelName,
     subagentProvider: cliProviderName(id),
     reasoningEffort: spec.reasoningEffort,
-    reason: `未找到 ${providerName}：请安装命令行 Agent，并确认 \`${command}\` 在启动 DSH 的 PATH 中。`,
+    reason: `未找到 ${providerName}：请安装对应的命令行 Agent（${command}）；桌面客户端不能替代 CLI，确认 ${command} --version 可用后点「重新检测」。`,
   }
 }
 
@@ -689,6 +845,8 @@ export function resolveRole(id, spec, catalog, cli = {}) {
       model: selected.model.id,
       modelName: selected.model.name,
       acceptedModels: [...spec.models],
+      matchedBy: selected.matchedBy || 'exact',
+      matchedSpecModel: selected.matchedSpecModel || selected.model.id,
       reasoningEffort: spec.reasoningEffort,
     }
   }
@@ -3211,12 +3369,23 @@ export async function apply(ctx, rawConfig = {}, options = {}) {
           try {
             const environment = await detectEnvironment()
             const cli = environment && environment.cli ? environment.cli : await detectCli()
+            try {
+              await state.refresh()
+            } catch (error) {
+              log('warn', 'initialization model refresh failed:', readableError(error))
+            }
             writeJson(res, 200, {
               ok: true,
               plugin: PLUGIN_NAME,
               version: PLUGIN_VERSION,
               updatedAt: new Date().toISOString(),
               environment: { ...environment, cli },
+              roles: state.roles,
+              guides: CLI_GUIDES,
+              diagnostics: {
+                platform: process.platform,
+                cliSearchDirs: commonCliDirectories({ platform: process.platform, env: process.env }),
+              },
             })
           } catch (error) {
             log('warn', 'environment detection failed:', readableError(error))

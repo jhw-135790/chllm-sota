@@ -45,13 +45,13 @@ const CATALOG = [
 ]
 
 const CLI_READY = {
-  kimi: { command: 'kimi', available: true, path: 'C:\\Tools\\kimi.cmd' },
-  minimax: { command: 'mcode', available: true, path: 'C:\\Tools\\mcode.exe' },
+  kimi: { command: 'kimi', available: true, path: 'C:\\Tools\\kimi.cmd', source: 'path' },
+  minimax: { command: 'mcode', available: true, path: 'C:\\Tools\\mcode.exe', source: 'path' },
 }
 
 const CLI_MISSING = {
-  kimi: { command: 'kimi', available: false, path: null },
-  minimax: { command: 'mcode', available: false, path: null },
+  kimi: { command: 'kimi', available: false, path: null, source: null },
+  minimax: { command: 'mcode', available: false, path: null, source: null },
 }
 
 function createMemoryWorkflowStore(initial = null) {
@@ -345,7 +345,35 @@ test('CLI availability is independent of the DSH model catalog; missing commands
   assert.equal(custom.designer.available, true)
 })
 
-test('findExecutable and detectCliAgents read PATH and PATHEXT without running a shell', () => {
+test('model alias matching resolves prefixed ids and display-name catalogs without loosening unrelated models', () => {
+  const definitions = normalizeRoleDefinitions()
+  const aliased = resolveRoles(definitions, [
+    { id: 'kimi-coding', name: 'Kimi Coding', models: [{ id: 'k3.1-pro', name: 'Kimi K3.1 Pro' }] },
+    { id: 'deepseek-official', name: 'DeepSeek Official', models: [{ id: 'deepseek-flash', name: 'DeepSeek V4.1 Flash' }] },
+  ], CLI_READY)
+  assert.equal(aliased.commander.available, true)
+  assert.equal(aliased.commander.provider, 'kimi-coding')
+  assert.equal(aliased.commander.model, 'k3.1-pro')
+  assert.equal(aliased.commander.modelName, 'Kimi K3.1 Pro')
+  assert.equal(aliased.commander.matchedBy, 'alias')
+  assert.equal(aliased.executor.provider, 'deepseek-official')
+  assert.equal(aliased.executor.available, true)
+
+  const byName = resolveRoles(definitions, [
+    { id: 'custom-kimi', name: 'Custom relay', models: [{ id: 'moonshot-v3', name: 'Kimi K3.1 Pro' }] },
+  ], CLI_READY)
+  assert.equal(byName.commander.available, true)
+  assert.equal(byName.commander.model, 'moonshot-v3')
+  assert.equal(byName.commander.matchedBy, 'alias')
+
+  const unrelated = resolveRoles(definitions, [
+    { id: 'kimi-coding', name: 'Kimi Coding', models: [{ id: 'kimi-k2.5', name: 'Kimi K2.5' }] },
+  ], CLI_READY)
+  assert.equal(unrelated.commander.available, false)
+  assert.match(unrelated.commander.reason, /kimi-k3\.1-pro/)
+})
+
+test('findExecutable and detectCliAgents read PATH, PATHEXT, and standard CLI install dirs without running a shell', () => {
   const present = new Set(['C:\\Bin\\kimi.cmd', 'C:\\Tools\\mcode.exe'])
   const env = { PATH: 'C:\\Windows;C:\\Bin; C:\\Tools ', PATHEXT: '.EXE;.CMD' }
   const exists = (path) => present.has(path)
@@ -354,10 +382,41 @@ test('findExecutable and detectCliAgents read PATH and PATHEXT without running a
   assert.equal(findExecutable('missing', { platform: 'win32', env, exists }), null)
   assert.equal(findExecutable('C:\\Bin\\kimi.cmd', { platform: 'win32', env, exists }), 'C:\\Bin\\kimi.cmd')
   assert.deepEqual(detectCliAgents({ platform: 'win32', env, exists }), {
-    kimi: { command: 'kimi', available: true, path: 'C:\\Bin\\kimi.cmd' },
-    minimax: { command: 'mcode', available: true, path: 'C:\\Tools\\mcode.exe' },
+    kimi: { command: 'kimi', available: true, path: 'C:\\Bin\\kimi.cmd', source: 'path' },
+    minimax: { command: 'mcode', available: true, path: 'C:\\Tools\\mcode.exe', source: 'path' },
   })
   assert.deepEqual(detectCliAgents({ platform: 'win32', env: { PATH: '' }, exists: () => false }), CLI_MISSING)
+
+  // CLI installed by the official scripts (or npm) after DSH started: the
+  // installer's directory is not in DSH's inherited PATH yet.
+  const extraEnv = {
+    PATH: 'C:\\Windows',
+    PATHEXT: '.EXE;.CMD',
+    APPDATA: 'C:\\Users\\tester\\AppData\\Roaming',
+    LOCALAPPDATA: 'C:\\Users\\tester\\AppData\\Local',
+    USERPROFILE: 'C:\\Users\\tester',
+  }
+  const presentExtra = new Set([
+    'C:\\Users\\tester\\.kimi-code\\bin\\kimi.exe',
+    'C:\\Users\\tester\\.minimax-code\\mcode.cmd',
+  ])
+  assert.equal(
+    findExecutable('kimi', { platform: 'win32', env: extraEnv, exists: (path) => presentExtra.has(path) }),
+    'C:\\Users\\tester\\.kimi-code\\bin\\kimi.exe',
+  )
+  const extras = detectCliAgents({ platform: 'win32', env: extraEnv, exists: (path) => presentExtra.has(path) })
+  assert.deepEqual(extras, {
+    kimi: { command: 'kimi', available: true, path: 'C:\\Users\\tester\\.kimi-code\\bin\\kimi.exe', source: 'common' },
+    minimax: { command: 'mcode', available: true, path: 'C:\\Users\\tester\\.minimax-code\\mcode.cmd', source: 'common' },
+  })
+  const explicitExtra = detectCliAgents({
+    platform: 'win32',
+    env: { PATH: '', PATHEXT: '.EXE' },
+    exists: (path) => path === 'D:\\Portable\\kimi.exe',
+    extraDirs: ['D:\\Portable'],
+  })
+  assert.equal(explicitExtra.kimi.available, true)
+  assert.equal(explicitExtra.kimi.source, 'common')
 })
 
 test('CLI commands follow the documented non-interactive Kimi and MiniMax invocations', () => {
@@ -663,7 +722,7 @@ test('status endpoint reports DSH routes, CLI roles, local commands, and install
   assert.equal(statusCode, 200)
   assert.equal(body.ok, true)
   assert.equal(body.plugin, '@local/chllm-sota')
-  assert.equal(body.version, '0.5.0')
+  assert.equal(body.version, '0.5.1')
   assert.equal(body.roles.commander.model, 'kimi-k3.1-pro')
   assert.equal(body.roles.executor.model, 'deepseek-flash')
   assert.equal(body.roles.reviewer.transport, 'cli')
@@ -706,6 +765,16 @@ test('initialize endpoint reports local desktop clients and CLI commands', async
   assert.equal(body.environment.cli.kimi.available, true)
   assert.equal(body.environment.cli.kimi.command, 'kimi')
   assert.equal(body.environment.cli.minimax.command, 'mcode')
+  assert.equal(body.roles.commander.available, true)
+  assert.equal(body.roles.commander.provider, 'moonshotai-cn')
+  assert.equal(body.roles.commander.model, 'kimi-k3.1-pro')
+  assert.equal(body.roles.reviewer.available, true)
+  assert.match(body.guides.kimi.install, /code\.kimi\.com\/kimi-code\/install\.ps1/)
+  assert.match(body.guides.kimi.npm, /@moonshot-ai\/kimi-code/)
+  assert.match(body.guides.minimax.install, /filecdn\.minimax\.chat\/public\/install\.ps1/)
+  assert.match(body.guides.minimax.npm, /@minimax-ai\/code/)
+  assert.ok(Array.isArray(body.diagnostics.cliSearchDirs))
+  assert.ok(body.diagnostics.cliSearchDirs.some((dir) => /[\\/]\.kimi-code[\\/]bin$/.test(dir)))
   assert.equal(calls, 1)
   assert.match(body.updatedAt, /^\d{4}-\d{2}-\d{2}T/)
   assert.equal(host.getRoute(INITIALIZE_PATH).path, INITIALIZE_PATH)

@@ -1,8 +1,8 @@
 # 多模型协作插件：后端技术路线与使用说明
 
-实现状态：**已实现（0.5.0）**。完整 DSH 插件位于 [frontend](../frontend/README.md)，Host 后端在 [frontend/index.js](../frontend/index.js)，前端页面在 [frontend/client.js](../frontend/client.js)。
+实现状态：**已实现（0.5.1）**。完整 DSH 插件位于 [frontend](../frontend/README.md)，Host 后端在 [frontend/index.js](../frontend/index.js)，前端页面在 [frontend/client.js](../frontend/client.js)。
 
-> 测试版分支 `test/activity-ledger` 没有改动 Host 接口：新增的「协作记录」查看页只读取 `GET /plugins/chllm-sota/records`，说明见 [frontend/README.md](../frontend/README.md)。
+> 0.5.1：`test/activity-ledger` 的「协作记录」已合入 main；同时修复模型别名匹配误判与 CLI 发现范围过窄，并让初始化接口返回分层诊断。
 
 ## 默认工作流：标准协作
 
@@ -65,8 +65,8 @@
   - `reset`：`{ action: "reset" }` 清空自定义工作流并把活动工作流重置为 `standard`。
   - `preview`：`{ action: "preview", workflow }` 只校验并返回 `readiness` 与 `prompts`（`requirements` / `manager` 两份原始系统提示词），不保存。
   - 错误统一为 `{ ok: false, error, message }`；未知动作 `400 unknown-action`，未知 id `404 workflow-not-found`，存储失败 `500 workflow-save-failed`。
-- `GET /plugins/chllm-sota/status` 现在额外返回 `workflow: { id, name, builtin }`，原有角色/CLI/生图字段保持不变。
-- `POST /plugins/chllm-sota/initialize` 仍是只读本地环境检测（桌面客户端、CLI 命令），不安装、不读取 API Key。
+- `GET /plugins/chllm-sota/status` 额外返回 `workflow: { id, name, builtin }`；`roles.*` 在可用的 DSH 角色上带 `matchedBy` / `matchedSpecModel`，`cli.*` 带 `source`（见下文）。
+- `POST /plugins/chllm-sota/initialize` 仍是只读检测（不安装、不读取 API Key），现在还会刷新并返回 `roles`、`guides`、`diagnostics.cliSearchDirs`（见下文）。
 
 持久化文件默认位于 `$DSH_HOME/plugin-data/chllm-sota/workflows-<profile>.json`（未设置 `DSH_HOME` 时退回 `~/.dsh`；profile 来自 `DSH_PROFILE`，默认 `default`）。文件包含 `activeWorkflowId`、`customWorkflows`、每个会话的 `workflow` 快照、阶段（`requirements` / `manager`）、需求确认单摘要与 `hasUserInput` 标记；采用临时文件 + 原子重命名的串行写入。它不包含聊天正文、命令输出或任何密钥。测试与嵌入式使用可通过 `apply(ctx, config, { workflowStore })` 注入存储；传 `workflowStore: false` 可仅使用内存状态。
 
@@ -94,16 +94,39 @@
 
 客户端在 `conversation.input.left` 注册 `chllm-sota-pulse`（order 20），小窗展开所需的样式随组件自身挂载（`pulseCss`）；「打开工作流选择」通过 `layout.selectPanel('chllm-sota')` 切到主页面，并用 `requestedView` 让 Page 在挂载时选中「工作流选择」。`conversation.input.left` 位于权限/计划控件的 `.modes` 之后，因此实际顺序是「权限 → 计划（若常显）→ 多模态协作小窗」；没有更靠近权限控件的独立 slot。
 
+## 环境检测、CLI 发现与模型别名匹配（0.5.1）
+
+`POST /plugins/chllm-sota/initialize` 的响应新增：
+
+- `roles`：刚刷新过的 `commander` / `executor` / `reviewer` / `designer` / `video` 解析结果（同 `/status`）；弹窗据此展示 DSH 模型路由是否可用及具体原因。
+- `guides: { kimi, minimax }`：`name`、`command`、`docsUrl`、`install`（PowerShell 官方安装命令）、`npm` 备用命令与 `note` / `noteEn`；CLI 缺失时由弹窗展示。
+- `diagnostics.cliSearchDirs`：本次 CLI 搜索额外覆盖的常见目录（`PATH` 之外），便于排查“新终端可用、DSH 里找不到”。
+
+### 模型别名匹配
+
+旧 `pickModel` 只接受 `spec.models` 的精确 ID；实际 DSH 自定义 provider 常写成 `kimi-coding / k3.1-pro` 或只把显示名写成 `Kimi K3.1 Pro`，于是 API 已配置仍报“未就绪”。现在：
+
+1. 先按 spec 的 provider 偏好顺序（`moonshotai-cn`、`moonshotai`、`kimi-coding`，然后其他 provider）查找；
+2. 同一 provider 内，精确 ID（忽略大小写）或精确显示名优先；
+3. 其次按规范化别名匹配：去掉 `kimi` / `moonshot` / `moonshotai` / `deepseek` / `minimax` 供应商前缀，把 `_ / 空格` 统一为 `-`，去掉标点后比较；模型 `id` 与显示 `name` 都会参与；
+4. 返回 `{ provider, model, matchedBy: "exact" | "alias", matchedSpecModel }`，写进 `roles.*`；不会把 `kimi-k2.5` 等无关模型误配为 K3.1 Pro。
+
+### CLI 发现
+
+`findExecutable(command, { platform, env, exists, extraDirs })` 保持原来的 PATH + PATHEXT 语义，同时默认追加 `commonCliDirectories()`：Windows 上包括 `%APPDATA%\npm`、`%LOCALAPPDATA%\pnpm`、Yarn、WinGet Links、`%USERPROFILE%\.kimi-code\bin`、`%USERPROFILE%\.kimi-code`、`%USERPROFILE%\.minimax-code\bin`、`%USERPROFILE%\.minimax-code`、`.bun\bin`、`.local\bin`、`.volta\bin`、scoop / chocolatey，以及 `NPM_CONFIG_PREFIX`、`PNPM_HOME`、`BUN_INSTALL`、`VOLTA_HOME`、`KIMI_INSTALL_DIR`、`MCODE_INSTALL_DIR` 指到的目录；非 Windows 则包含 `~/.local/bin` 与官方安装目录。`detectCliAgents()` 返回每项的 `source: "path" | "common" | "explicit" | null`；`createCliSubagentProvider` 的默认命令查找也走同一逻辑，所以安装 CLI 后无需重启 DSH。
+
+初始化**不安装任何东西、不修改 PATH、不读取凭据**。桌面客户端与 CLI 是两套入口：`Kimi.exe` / `MiniMax Code.exe` 被识别为已安装，不代表 `kimi` / `mcode` 命令存在。CLI 缺失时，`resolveCliRole` 的 `reason` 会明确提示“桌面客户端不能替代 CLI”，弹窗给出官方安装命令和文档链接。
+
 ## 电脑上的配置
 
-1. **DSH 模型**：在 **设置 → 模型** 配置 Kimi API（`moonshotai-cn` 或 `moonshotai`，模型 `kimi-k3.1-pro`）和现有 DeepSeek（`deepseek-account / deepseek-flash`）。默认工作流需要 DeepSeek 做需求澄清/后端、Kimi K3.1 Pro 做规划管理。
-2. **安装并登录 CLI Agent**：按 Kimi Code 与 MiniMax Code 官方文档安装 **Kimi Code CLI**（`kimi`）和 **MiniMax Code CLI**（`mcode`），并完成各自登录。确认新终端里 `where kimi`、`where mcode` 有路径；**安装后重启 DSH**（或刷新启动 DSH 终端的 PATH），工作流页面的 Agent 检测应显示 CLI 可用。
+1. **DSH 模型**：在 **设置 → 模型** 配置 Kimi API（`kimi-coding / k3.1-pro`、`moonshotai-cn / kimi-k3.1-pro`、`moonshotai / kimi-k3.1-pro` 等别名均可自动匹配）和现有 DeepSeek（`deepseek-official / deepseek-flash` 等）。默认工作流需要 DeepSeek 做需求澄清/后端、Kimi K3.1 Pro 做规划管理。
+2. **安装并登录 CLI Agent**：按 [Kimi Code CLI 开始使用](https://www.kimi.ai/zh-hans/help/kimi-code/cli-getting-started) 与 [MiniMax Code CLI 快速开始](https://code.minimax.cn/docs/cli/quick-start)，或使用初始化弹窗中的 PowerShell 命令安装 **Kimi Code CLI**（`kimi`）与 **MiniMax Code CLI**（`mcode`）并完成登录；仅安装桌面客户端不够。安装后点「重新检测」即可（检测会扫描官方安装目录与 npm 全局目录）；若仍找不到，确认新终端里 `where kimi`、`where mcode` 有路径后重启 DSH 或调整 PATH。
 3. **模型设置**：Kimi reviewer 默认使用 `--model k3.2-flash`；可在 `config.roles.reviewer.cliModel` 覆盖。MiniMax 默认使用 CLI 已登录的默认模型；可设 `config.roles.designer.cliModel` / `video.cliModel`。`cliPermission`、`cliPromptMode`、`reasoningEffort`、`timeoutMs` 也可覆盖。
 4. **图片与插件**：保留 `dsh-image-gen` 及其 DashScope/Qwen 凭据；在 DSH **Plugins** 页面启用/停用“多模型协作”。安装本地插件选择 `frontend/` 目录。
 
 ## 模型工作记录
 
-记录文件默认是 `%DSH_HOME%\chllm-sota\activity.jsonl`（未设置 `DSH_HOME` 时是 `~/.dsh/chllm-sota/activity.jsonl`），每行是某条记录的最新 JSON 快照，按 `id` 取最后一条即可还原状态。文件不进仓库，也不记录 API Key、环境变量或工具输出；`prompt` 会保存总指挥写的完整任务书，可能包含工作区内容，请按内部资料保护。记录写入失败只记 warning，不影响模型调用。输入框小窗的阶段推断会读取当前会话的最近 `delegation` / `cli_call` 记录（只读）；主版本不包含独立的活动记录查看页面。
+记录文件默认是 `%DSH_HOME%\chllm-sota\activity.jsonl`（未设置 `DSH_HOME` 时是 `~/.dsh/chllm-sota/activity.jsonl`），每行是某条记录的最新 JSON 快照，按 `id` 取最后一条即可还原状态。文件不进仓库，也不记录 API Key、环境变量或工具输出；`prompt` 会保存总指挥写的完整任务书，可能包含工作区内容，请按内部资料保护。记录写入失败只记 warning，不影响模型调用。输入框小窗的阶段推断会读取当前会话的最近 `delegation` / `cli_call` 记录（只读）；完整查看页为「协作记录（测试版）」，由 `GET /records` 提供数据。
 
 每条记录都有 `id`、`kind`、`role`、`transport`、`model`、`status`、`startedAt`、`finishedAt`、`durationMs`、`usage`、`error`、`finishReason` 等字段。状态为 `running`（工作中）、`completed`、`failed`、`cancelled`（取消或中止）或 `interrupted`（插件禁用/进程结束时仍未收到结束事件）。
 
@@ -137,7 +160,7 @@
 
 ## 验证
 
-`backend/test/plugin.test.mjs` 当前覆盖 36 项逻辑：默认工作流结构与 DeepSeek→Kimi 交接、`confirm_requirements` 的阶段与工具权限、需求确认单/阶段跨宿主重载、默认五 Agent 的 CLI/DSH 路由、跨槽位指派、自定义工作流保存与重载、空白会话重绑与已开始会话快照、`GET/POST /workflows` 预览/校验/回滚/删除/重置、状态与初始化接口、文件存储原子读写、禁用恢复，以及活动账本的 `model_call` / `delegation` / `cli_call` 记录、token/耗时汇总、`GET /records` 过滤与 `GET /session-status` 的阶段推断和下一步（需求 → 规划 → 并行实施 → 独立审查 → 交付）。
+`backend/test/plugin.test.mjs` 当前覆盖 37 项逻辑：默认工作流结构与 DeepSeek→Kimi 交接、`confirm_requirements` 的阶段与工具权限、需求确认单/阶段跨宿主重载、默认五 Agent 的 CLI/DSH 路由、跨槽位指派、自定义工作流保存与重载、空白会话重绑与已开始会话快照、`GET/POST /workflows` 预览/校验/回滚/删除/重置、状态与初始化接口（含 `roles`/`guides`/`cliSearchDirs`）、模型别名匹配（供应商前缀与显示名；无关模型不误配）、CLI 标准目录发现、文件存储原子读写、禁用恢复，以及活动账本的 `model_call` / `delegation` / `cli_call` 记录、token/耗时汇总、`GET /records` 过滤与 `GET /session-status` 的阶段推断和下一步（需求 → 规划 → 并行实施 → 独立审查 → 交付）。
 
 ```powershell
 node backend/test/plugin.test.mjs

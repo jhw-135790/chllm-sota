@@ -80,7 +80,7 @@ window.__ModuleLoader__.load({
         initialize: "初始化",
         initializing: "初始化中…",
         initTitle: "初始化",
-        initDescription: "检测本机 Kimi、MiniMax 客户端及命令行 Agent（kimi / mcode）是否可用。",
+        initDescription: "检测本机 Kimi、MiniMax 桌面客户端、工作流 CLI（kimi / mcode）与 DSH 模型路由是否可用。",
         initChecking: "正在检测本机环境…",
         initError: "检测失败，请重试。",
         initUnsupported: "当前系统暂不支持本机客户端检测。",
@@ -95,8 +95,24 @@ window.__ModuleLoader__.load({
         initNotInstalled: "未安装",
         initCliAvailable: "已安装 · 命令可用",
         initCliNotAvailable: "未找到命令",
-        initMissingNote: "有客户端或 CLI 未就绪；K3.2 Flash 审核需要 kimi，MiniMax 分工需要 mcode。",
-        initReadyNote: "Kimi、MiniMax 客户端与 CLI Agent 均已就绪。",
+        initMissingNote: "还有项目未就绪；下方区分桌面客户端、工作流 CLI 与 DSH 模型路由，并给出安装或修复提示。",
+        initReadyNote: "桌面客户端、工作流 CLI 与 DSH 模型路由均已就绪。",
+        initLayersNote: "桌面客户端供手动使用；工作流里的 Kimi K3.2 审核与 MiniMax 前端 / 视频调用的是命令行 Agent。两者是两套入口，客户端已安装不等于 CLI 就绪。",
+        initSectionClients: "桌面客户端",
+        initSectionCli: "工作流 CLI（执行审核 / 前端 / 视频）",
+        initSectionModels: "DSH 模型路由",
+        initModelSectionHint: "自动兼容供应商前缀、分隔符与模型显示名差异。",
+        initCliLocation: "位置：{path}",
+        initCliInstallTitle: "安装 {name}",
+        initCliInstallHint: "在 PowerShell 运行下面任一命令，完成后点「重新检测」：",
+        initCliInstallNpm: "或 npm 全局安装：",
+        initCliDocs: "打开官方安装文档",
+        initCliSearchScope: "已搜索 PATH 及 {count} 个常见 CLI 安装位置（npm 全局、官方安装目录等）。",
+        initCliStillMissingHint: "如果已经安装仍然找不到：请确认新终端里 “{command} --version” 可以运行，把所在目录加入 PATH，或重启 DSH 后再试。",
+        initModelRouteDetail: "{providerName} / {modelName}（{provider} / {model}）",
+        initModelAlias: "别名匹配",
+        initRecheck: "重新检测",
+        configIssuesTitle: "未就绪原因",
         configSummary: "已就绪",
         demoNote: "来自 DSH 实时状态",
         configOffline: "无法读取状态",
@@ -150,7 +166,7 @@ window.__ModuleLoader__.load({
         initialize: "Initialize",
         initializing: "Initializing…",
         initTitle: "Initialize",
-        initDescription: "Check the Kimi and MiniMax desktop clients and the command-line agents (kimi / mcode).",
+        initDescription: "Check the Kimi and MiniMax desktop clients, workflow CLIs (kimi / mcode), and DSH model routes.",
         initChecking: "Checking this computer's environment…",
         initError: "Check failed. Please try again.",
         initUnsupported: "Local client detection is not supported on this platform yet.",
@@ -165,8 +181,24 @@ window.__ModuleLoader__.load({
         initNotInstalled: "Not installed",
         initCliAvailable: "Installed · command available",
         initCliNotAvailable: "Command not found",
-        initMissingNote: "A client or CLI is not ready. K3.2 Flash review needs kimi; MiniMax design and video need mcode.",
-        initReadyNote: "Kimi and MiniMax clients and CLI agents are ready.",
+        initMissingNote: "Some items are not ready. The diagnostics below separate desktop clients, workflow CLIs, and DSH model routes, with next steps.",
+        initReadyNote: "Desktop clients, workflow CLIs, and DSH model routes are all ready.",
+        initLayersNote: "Desktop apps are for interactive use; workflow review and MiniMax frontend/video run through separate CLI agents. An installed client does not make the CLI available.",
+        initSectionClients: "Desktop clients",
+        initSectionCli: "Workflow CLIs (review / frontend / video)",
+        initSectionModels: "DSH model routes",
+        initModelSectionHint: "Matches tolerate vendor prefixes, separators, and display-name differences.",
+        initCliLocation: "Found at {path}",
+        initCliInstallTitle: "Install {name}",
+        initCliInstallHint: "Run either command in PowerShell, then click Re-check:",
+        initCliInstallNpm: "or install via npm:",
+        initCliDocs: "Open official install guide",
+        initCliSearchScope: "Searched PATH and {count} standard CLI locations (npm global, official install dirs, …).",
+        initCliStillMissingHint: "Still missing after installing? Confirm “{command} --version” works in a new terminal, add its folder to PATH, or restart DSH and try again.",
+        initModelRouteDetail: "{providerName} / {modelName} ({provider} / {model})",
+        initModelAlias: "alias match",
+        initRecheck: "Re-check",
+        configIssuesTitle: "Why not ready",
         configSummary: "Ready",
         demoNote: "Live DSH status",
         configOffline: "Status unavailable",
@@ -1254,6 +1286,35 @@ window.__ModuleLoader__.load({
         color: var(--p-muted);
       }
 
+      .chllm-sota-config-issues {
+        margin-top: 10px;
+        padding: 9px 11px;
+        background: color-mix(in srgb, #ef4444 5%, var(--p-card));
+        border: 1px solid color-mix(in srgb, #ef4444 22%, var(--p-line));
+        border-radius: 12px;
+      }
+
+      .chllm-sota-config-issues > strong {
+        display: block;
+        color: var(--p-text);
+        font-size: 11px;
+        font-weight: 700;
+        line-height: 1.5;
+      }
+
+      .chllm-sota-config-issues p {
+        margin: 4px 0 0;
+        color: var(--p-muted);
+        font-size: 11.5px;
+        line-height: 1.65;
+        overflow-wrap: anywhere;
+      }
+
+      .chllm-sota-config-issues b {
+        color: var(--p-text);
+        font-weight: 600;
+      }
+
       /* 初始化弹窗 */
       .chllm-sota-init-overlay {
         position: absolute;
@@ -1267,10 +1328,11 @@ window.__ModuleLoader__.load({
       }
 
       .chllm-sota-init-dialog {
-        width: min(420px, 100%);
+        width: min(560px, 100%);
         max-height: 100%;
         overflow: auto;
-        padding: 20px;
+        padding: 22px;
+        overscroll-behavior: contain;
         background: var(--p-card);
         border: 1px solid var(--p-line);
         border-radius: 20px;
@@ -1348,12 +1410,208 @@ window.__ModuleLoader__.load({
         margin: 12px 0 0;
         color: var(--p-muted);
         font-size: 12px;
+        line-height: 1.65;
+      }
+
+      .chllm-sota-init-layers {
+        margin: 14px 0 0;
+        padding: 10px 12px;
+        color: var(--p-text);
+        font-size: 12px;
+        line-height: 1.7;
+        background: var(--p-bg);
+        border: 1px solid var(--p-line);
+        border-left: 3px solid var(--p-accent);
+        border-radius: 10px;
+      }
+
+      .chllm-sota-init-section {
+        margin-top: 15px;
+      }
+
+      .chllm-sota-init-section-title {
+        margin: 0;
+        color: var(--p-text);
+        font-size: 12px;
+        font-weight: 750;
+        letter-spacing: 0.01em;
+        line-height: 1.5;
+      }
+
+      .chllm-sota-init-section-hint {
+        margin: 3px 0 0;
+        color: var(--p-muted);
+        font-size: 11px;
+        line-height: 1.6;
+      }
+
+      .chllm-sota-init-rows {
+        display: flex;
+        flex-direction: column;
+        gap: 6px;
+        margin-top: 7px;
+      }
+
+      .chllm-sota-init-row {
+        padding: 8px 11px;
+        background: var(--p-card);
+        border: 1px solid var(--p-line);
+        border-radius: 11px;
+      }
+
+      .chllm-sota-init-row.is-missing {
+        border-color: color-mix(in srgb, #ef4444 24%, var(--p-line));
+      }
+
+      .chllm-sota-init-row-head {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 6px 9px;
+      }
+
+      .chllm-sota-init-row .chllm-sota-check-dot {
+        flex-basis: 8px;
+        width: 8px;
+        height: 8px;
+      }
+
+      .chllm-sota-init-row.is-ok .chllm-sota-check-dot {
+        background: #22c55e;
+        box-shadow: 0 0 0 3px rgba(34, 197, 94, 0.15);
+      }
+
+      .chllm-sota-init-row.is-missing .chllm-sota-check-dot {
+        background: #ef4444;
+        box-shadow: 0 0 0 3px rgba(239, 68, 68, 0.14);
+      }
+
+      .chllm-sota-init-row-label {
+        flex: 1 1 auto;
+        min-width: 0;
+        color: var(--p-text);
+        font-size: 12.5px;
+        font-weight: 600;
+        line-height: 1.5;
+      }
+
+      .chllm-sota-init-row-value {
+        flex: none;
+        color: var(--p-muted);
+        font-size: 11px;
+        font-weight: 600;
+        line-height: 1.5;
+      }
+
+      .chllm-sota-init-row.is-ok .chllm-sota-init-row-value {
+        color: #15803d;
+      }
+
+      .chllm-sota-init-row.is-missing .chllm-sota-init-row-value {
+        color: #b91c1c;
+      }
+
+      .chllm-sota-init-row-detail {
+        margin: 4px 0 0 17px;
+        color: var(--p-muted);
+        font-size: 11px;
+        line-height: 1.65;
+        overflow-wrap: anywhere;
+      }
+
+      .chllm-sota-init-guides {
+        display: flex;
+        flex-direction: column;
+        gap: 8px;
+        margin-top: 9px;
+      }
+
+      .chllm-sota-init-guide {
+        padding: 10px 12px;
+        background: color-mix(in srgb, var(--p-accent) 4%, var(--p-bg));
+        border: 1px solid color-mix(in srgb, var(--p-accent) 19%, var(--p-line));
+        border-radius: 11px;
+      }
+
+      .chllm-sota-init-guide > strong {
+        display: block;
+        color: var(--p-text);
+        font-size: 12px;
+        line-height: 1.5;
+      }
+
+      .chllm-sota-init-guide p {
+        margin: 4px 0 0;
+        color: var(--p-muted);
+        font-size: 11px;
+        line-height: 1.65;
+      }
+
+      .chllm-sota-init-command {
+        margin: 6px 0 0;
+        padding: 7px 9px;
+        overflow-x: auto;
+        color: var(--p-text);
+        font-family: "Cascadia Code", Consolas, "Microsoft YaHei", monospace;
+        font-size: 11px;
+        line-height: 1.6;
+        white-space: pre-wrap;
+        overflow-wrap: anywhere;
+        background: var(--p-card);
+        border: 1px solid var(--p-line);
+        border-radius: 8px;
+        user-select: all;
+      }
+
+      .chllm-sota-init-guide code {
+        padding: 1px 4px;
+        color: var(--p-text);
+        font-family: "Cascadia Code", Consolas, monospace;
+        font-size: 10.5px;
+        overflow-wrap: anywhere;
+        background: var(--p-card);
+        border: 1px solid var(--p-line);
+        border-radius: 5px;
+      }
+
+      .chllm-sota-init-guide-link {
+        display: inline-block;
+        margin-top: 6px;
+        color: var(--p-accent);
+        font-size: 11px;
+        font-weight: 600;
+        line-height: 1.6;
+        text-decoration: underline;
+        text-underline-offset: 3px;
+      }
+
+      .chllm-sota-init-guide-link:focus-visible {
+        outline: 2px solid var(--p-accent);
+        outline-offset: 2px;
+        border-radius: 4px;
       }
 
       .chllm-sota-init-actions {
         display: flex;
+        flex-wrap: wrap;
+        align-items: center;
         justify-content: flex-end;
+        gap: 8px;
         margin-top: 16px;
+      }
+
+      @media (prefers-color-scheme: dark) {
+        .chllm-sota-init-row.is-ok .chllm-sota-init-row-value {
+          color: #86efac;
+        }
+
+        .chllm-sota-init-row.is-missing .chllm-sota-init-row-value {
+          color: #fca5a5;
+        }
+
+        .chllm-sota-config-issues {
+          background: color-mix(in srgb, #ef4444 8%, var(--p-card));
+        }
       }
 
       /* 简介占位 */
@@ -5118,6 +5376,16 @@ window.__ModuleLoader__.load({
                   )
                 )
               ),
+              character.issues && character.issues.length
+                ? h(
+                    "div",
+                    { className: "chllm-sota-config-issues" },
+                    h("strong", null, tx("configIssuesTitle")),
+                    character.issues.map((issue) =>
+                      h("p", { key: issue.id }, h("b", null, issue.label + ": "), issue.reason)
+                    )
+                  )
+                : null,
               h(
                 "p",
                 { className: "chllm-sota-note" },
@@ -5138,10 +5406,15 @@ window.__ModuleLoader__.load({
       onClose,
       onRetry
     }) {
+      const english = tx("initialize") === dictionaries.en.initialize;
       const environment = result && result.environment ? result.environment : null;
       const supported = Boolean(environment && environment.supported);
       const clients = environment && environment.clients ? environment.clients : {};
       const cli = environment && environment.cli ? environment.cli : {};
+      const roles = result && result.roles && typeof result.roles === "object" ? result.roles : {};
+      const guides = result && result.guides && typeof result.guides === "object" ? result.guides : {};
+      const diagnostics = result && result.diagnostics && typeof result.diagnostics === "object" ? result.diagnostics : {};
+      const searchDirs = Array.isArray(diagnostics.cliSearchDirs) ? diagnostics.cliSearchDirs : [];
       const clientRows = [
         { id: "kimi", label: "initClientKimi" },
         { id: "minimax", label: "initClientMinimax" }
@@ -5149,6 +5422,7 @@ window.__ModuleLoader__.load({
         const check = clients[client.id] || {};
         const installed = check.installed === true;
         return {
+          id: client.id,
           label: client.label,
           value: installed
             ? (check.running === true ? "initInstalledRunning" : "initInstalledNotRunning")
@@ -5163,13 +5437,72 @@ window.__ModuleLoader__.load({
         const check = cli[agent.id] || {};
         const available = check.available === true;
         return {
+          id: agent.id,
           label: agent.label,
+          available,
           value: available ? "initCliAvailable" : "initCliNotAvailable",
-          status: available ? "is-ok" : "is-missing"
+          status: available ? "is-ok" : "is-missing",
+          detail: available && check.path ? wfFormat(tx("initCliLocation"), { path: check.path }) : null,
+          guide: guides[agent.id] || null
         };
       });
-      const rows = [...clientRows, ...cliRows];
-      const missing = rows.some((row) => row.status !== "is-ok");
+      const modelRows = Object.values(roles)
+        .filter((role) => role && role.transport === "dsh")
+        .map((role) => {
+          const available = role.available === true;
+          const rawLabel = tx("role." + role.id);
+          const label = rawLabel === "role." + role.id ? (role.label || role.id) : rawLabel;
+          let detail
+          if (available) {
+            detail = wfFormat(tx("initModelRouteDetail"), {
+              providerName: role.providerName || role.provider || "DSH",
+              modelName: role.modelName || role.model || "unknown",
+              provider: role.provider || "?",
+              model: role.model || "?"
+            });
+            if (role.matchedBy === "alias") detail += " · " + tx("initModelAlias");
+          } else {
+            detail = role.reason || tx("workflow.notReady");
+          }
+          return {
+            id: role.id,
+            label,
+            available,
+            value: available ? "value.available" : "value.unavailable",
+            status: available ? "is-ok" : "is-missing",
+            detail
+          };
+        });
+      const allRows = [...clientRows, ...cliRows, ...modelRows];
+      const missing = allRows.some((row) => row.status !== "is-ok");
+      const missingCli = cliRows.filter((row) => !row.available && row.guide);
+      const missingCliCommands = cliRows.filter((row) => !row.available).map((row) => row.id === "kimi" ? "kimi" : "mcode");
+
+      function renderRow(row, keyPrefix) {
+        return h(
+          "div",
+          { key: keyPrefix + ":" + row.id, className: "chllm-sota-init-row " + row.status },
+          h(
+            "div",
+            { className: "chllm-sota-init-row-head" },
+            h("span", { className: "chllm-sota-check-dot", "aria-hidden": true }),
+            h("span", { className: "chllm-sota-init-row-label" }, tx(row.label)),
+            h("span", { className: "chllm-sota-init-row-value" }, tx(row.value))
+          ),
+          row.detail ? h("p", { className: "chllm-sota-init-row-detail" }, row.detail) : null
+        );
+      }
+
+      function renderSection(key, title, rows, hint) {
+        if (!rows.length) return null;
+        return h(
+          "section",
+          { className: "chllm-sota-init-section", key },
+          h("h3", { className: "chllm-sota-init-section-title" }, title),
+          hint ? h("p", { className: "chllm-sota-init-section-hint" }, hint) : null,
+          h("div", { className: "chllm-sota-init-rows" }, rows.map((row) => renderRow(row, key)))
+        );
+      }
 
       let body;
       if (loading) {
@@ -5197,27 +5530,59 @@ window.__ModuleLoader__.load({
       } else if (!supported) {
         body = h("p", { className: "chllm-sota-init-note" }, tx("initUnsupported"));
       } else {
+        const missingCommands = missingCliCommands.length > 1 ? "kimi / mcode" : (missingCliCommands[0] || "kimi");
+        const note = missing && missingCliCommands.length
+          ? tx("initCliStillMissingHint").replace("{command}", missingCommands)
+          : "";
         body = h(
           React.Fragment,
           null,
-          h(
-            "div",
-            { className: "chllm-sota-checks", role: "status" },
-            rows.map((row) =>
-              h(
-                "div",
-                { key: row.label, className: "chllm-sota-check " + row.status },
-                h("span", { className: "chllm-sota-check-dot", "aria-hidden": true }),
-                h("span", { className: "chllm-sota-check-label" }, tx(row.label)),
-                h("span", { className: "chllm-sota-check-value" }, tx(row.value))
-              )
-            )
+          h("p", { className: "chllm-sota-init-layers" }, tx("initLayersNote")),
+          renderSection("clients", tx("initSectionClients"), clientRows),
+          renderSection(
+            "cli",
+            tx("initSectionCli"),
+            cliRows,
+            searchDirs.length ? wfFormat(tx("initCliSearchScope"), { count: searchDirs.length }) : null
           ),
-          h(
-            "p",
-            { className: "chllm-sota-init-note" },
-            tx(missing ? "initMissingNote" : "initReadyNote")
-          )
+          missingCli.length
+            ? h(
+                "div",
+                { className: "chllm-sota-init-guides" },
+                missingCli.map((row) => {
+                  const guide = row.guide;
+                  const guideNote = english ? (guide.noteEn || guide.note) : guide.note;
+                  return h(
+                    "div",
+                    { key: "guide:" + row.id, className: "chllm-sota-init-guide" },
+                    h("strong", null, wfFormat(tx("initCliInstallTitle"), { name: guide.name || row.id })),
+                    h("p", null, tx("initCliInstallHint")),
+                    h("pre", { className: "chllm-sota-init-command" }, guide.install),
+                    h(
+                      "p",
+                      { className: "chllm-sota-init-guide-alt" },
+                      tx("initCliInstallNpm"),
+                      " ",
+                      h("code", null, guide.npm)
+                    ),
+                    guideNote ? h("p", { className: "chllm-sota-init-guide-note" }, guideNote) : null,
+                    h(
+                      "a",
+                      {
+                        className: "chllm-sota-init-guide-link",
+                        href: guide.docsUrl,
+                        target: "_blank",
+                        rel: "noreferrer"
+                      },
+                      tx("initCliDocs")
+                    )
+                  );
+                })
+              )
+            : null,
+          renderSection("models", tx("initSectionModels"), modelRows, modelRows.length ? tx("initModelSectionHint") : null),
+          note ? h("p", { className: "chllm-sota-init-note" }, note) : null,
+          h("p", { className: "chllm-sota-init-note" }, tx(missing ? "initMissingNote" : "initReadyNote"))
         );
       }
 
@@ -5269,6 +5634,12 @@ window.__ModuleLoader__.load({
               "button",
               { type: "button", className: "chllm-sota-btn", onClick: onClose },
               tx("initClose")
+            ),
+            h(
+              "button",
+              { type: "button", className: "chllm-sota-btn", onClick: onRetry, disabled: loading },
+              h(Icon, { d: ICONS.refresh, size: 14 }),
+              tx("initRecheck")
             )
           )
         )
@@ -8241,6 +8612,7 @@ window.__ModuleLoader__.load({
             throw new Error("INITIALIZE_FAILED");
           }
           setInitResult(result);
+          void loadStatus();
         } catch (_error) {
           if (!mountedRef.current || requestId !== initRequestRef.current) return;
           setInitError(true);
@@ -8324,7 +8696,18 @@ window.__ModuleLoader__.load({
               + " · dsh-image-gen"
           });
         }
-        character = { ...baseCharacter, models, checks };
+        const issues = liveRoles
+          .filter((role) => role && !role.available)
+          .map((role) => {
+            const key = "role." + role.id;
+            const text = tx(key);
+            return {
+              id: role.id,
+              label: text === key ? (role.label || role.id) : text,
+              reason: role.reason || tx("workflow.notReady")
+            };
+          });
+        character = { ...baseCharacter, models, checks, issues };
       }
       const theme = activeItem.theme;
       const sourceNote = checking && !status
