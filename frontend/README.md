@@ -101,7 +101,7 @@ DSH 输入框左下工具行（权限控制 / 可选计划控件之后）新增�
 
 - **Kimi reviewer 别名修正**：Kimi Code CLI 2.11.0 的 `--model` 取 `config.toml` 中的模型别名；`kimi login` 写入的受管别名是 `kimi-code/<modelId>`。默认 `reviewer.cliModel` 从裸 `k3.2-flash` 改为 `kimi-code/k3.2-flash`；已有手动配置的用户仍可通过 `config.roles.reviewer.cliModel` 覆盖。
 - **就绪判定**：运行时改用 `detectCliAgentsWithReadiness()`。在命令存在之外，Kimi 读取 `~/.kimi-code/config.toml`（或 `KIMI_CODE_HOME`）的 `default_model` 与 `[models."别名"]`，未登录 / 未配置模型 / 缺少 reviewer 所需别名时 `reviewer.available=false` 且给出 `kimi login` 或别名修复提示；检查到 `~/.minimax/auth`（或 `~/.minimax-code`）与 `config.yaml` 判断 MiniMax 是否已登录 / 配置。`detectCliAgents()` 保留原来的纯命令查找形状供嵌入与测试使用。
-- **初始化与工作流提示**：CLI 已安装但未就绪时，初始化弹窗显示琥珀色「已安装 · 待登录 / 配置」，给出登录命令（`kimi login` / `mcode login`）与原因；工作流页的 reviewer 角色卡与就绪列表显示未就绪原因，不再误报全绿。
+- **初始化与工作流提示**：CLI 已安装但未就绪时，初始化弹窗显示琥珀色「已安装 · 待登录 / 配置」，给出原因与可直接在 PowerShell 运行的**完整路径登录命令**（例如 `& "…\\kimi.exe" login`，不依赖系统 PATH）；工作流页的 reviewer 角色卡与就绪列表显示未就绪原因，不再误报全绿。
 - **Kimi 强度透传**：`reviewer.reasoningEffort` 默认 `high`，`runCliAgent` 将其写入子进程环境变量 `KIMI_MODEL_THINKING_EFFORT`；Kimi CLI 不接受 `--effort` 参数，所以不走命令行参数。MiniMax 仍通过 `--effort`；DSH 角色通过原生 `reasoningEffort`。
 - **强度调节 API**：`POST /plugins/chllm-sota/workflows` 新增 `{ action: "set-effort", roleId, effort }` 与 `{ action: "reset-effort" }`。`effort` 需在该角色允许列表内；传 `null` / `"default"` 或设回默认值会移除单项覆盖。成功返回完整工作流目录（含 `efforts`、`agents[].reasoningEffort`）；变更写入 `effortOverrides`，已挂载且仍由插件托管模型选择的会话会同步到下一次请求；已由用户手动换过模型的会话不被覆盖。
 - **可选档位**：commander / reviewer → `low` / `high` / `max`；executor → `low` / `medium` / `high` / `max`；designer / video → `low` / `medium` / `high` / `xhigh` / `max`。默认值为总指挥 `max`、其余 `high`。

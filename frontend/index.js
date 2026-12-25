@@ -496,6 +496,12 @@ function userHomeDirectory(env) {
   return nonEmptyString(env.USERPROFILE) || nonEmptyString(env.HOME) || homedir()
 }
 
+/** Login command for PowerShell users; managed CLIs are deliberately not on PATH. */
+export function buildCliLoginCommand(executable, command) {
+  const target = nonEmptyString(executable)
+  return target ? `& "${target}" login` : `${command} login`
+}
+
 function parseKimiConfigAliases(text) {
   const models = []
   let defaultModel = null
@@ -605,6 +611,7 @@ export function detectCliAgentsWithReadiness({
   const cli = detectCliAgents({ platform, env, exists, extraDirs })
   if (cli.kimi && cli.kimi.available) {
     const state = inspectKimiCliConfig({ env, exists, ...(readText ? { readText } : {}) })
+    const loginCommand = buildCliLoginCommand(cli.kimi.path, 'kimi')
     cli.kimi = {
       ...cli.kimi,
       ready: state.configured === true,
@@ -612,17 +619,24 @@ export function detectCliAgentsWithReadiness({
       configPath: state.configPath,
       defaultModel: state.defaultModel,
       models: state.models,
-      ...(state.configured ? {} : { reason: state.reason }),
+      loginCommand,
+      ...(state.configured
+        ? {}
+        : { reason: `Kimi Code CLI 已安装，但尚未登录或尚未配置模型。请先运行：${loginCommand}（即 kimi login），完成后点「重新检测」。` }),
     }
   }
   if (cli.minimax && cli.minimax.available) {
     const state = inspectMinimaxCliConfig({ env, exists })
+    const loginCommand = buildCliLoginCommand(cli.minimax.path, 'mcode')
     cli.minimax = {
       ...cli.minimax,
       ready: state.configured === true,
       configured: state.configured === true,
       configPath: state.configPath,
-      ...(state.configured ? {} : { reason: state.reason }),
+      loginCommand,
+      ...(state.configured
+        ? {}
+        : { reason: `MiniMax Code CLI 已安装，但尚未登录或尚未配置模型。请先运行：${loginCommand}（即 mcode login），完成后点「重新检测」。` }),
     }
   }
   return cli

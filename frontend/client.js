@@ -99,7 +99,7 @@ window.__ModuleLoader__.load({
         initCliNotReady: "已安装 · 待登录 / 配置",
         initCliNotReadyDetail: "CLI 已安装，但还没有登录或配置可用模型。",
         initCliLoginTitle: "完成 {name} 登录",
-        initCliLoginHint: "CLI 已安装，但尚未登录或尚未配置模型。请在终端运行下面的命令；完成后点「重新检测」。",
+        initCliLoginHint: "CLI 已安装，但尚未登录或尚未配置模型。请在 PowerShell 运行下面的完整路径命令（无需依赖 PATH），完成后点「重新检测」。",
         initInstallIncompleteHint: "CLI 已安装但尚未就绪；可先按下方提示登录，或重新下载修复（不会修改系统 PATH）。",
         initMissingNote: "还有项目未就绪；下方区分桌面客户端、工作流 CLI 与 DSH 模型路由，并给出安装或修复提示。",
         initReadyNote: "桌面客户端、工作流 CLI 与 DSH 模型路由均已就绪。",
@@ -206,7 +206,7 @@ window.__ModuleLoader__.load({
         initCliNotReady: "Installed · sign-in needed",
         initCliNotReadyDetail: "The CLI is installed but has not signed in or configured a usable model yet.",
         initCliLoginTitle: "Finish signing in to {name}",
-        initCliLoginHint: "The CLI is installed but is not signed in or configured yet. Run the command below in a terminal, then click Re-check.",
+        initCliLoginHint: "The CLI is installed but is not signed in or configured yet. Run the full-path command below in PowerShell (no PATH changes needed), then click Re-check.",
         initInstallIncompleteHint: "The CLIs are installed but not ready yet. Follow the sign-in step below, or reinstall to repair them; system PATH is unchanged.",
         initMissingNote: "Some items are not ready. The diagnostics below separate desktop clients, workflow CLIs, and DSH model routes, with next steps.",
         initReadyNote: "Desktop clients, workflow CLIs, and DSH model routes are all ready.",
@@ -6254,6 +6254,7 @@ window.__ModuleLoader__.load({
           detail: available && check.path
             ? wfFormat(tx("initCliLocation"), { path: check.path })
             : notReadyReason,
+          loginCommand: check.loginCommand || (check.path ? `& "${check.path}" login` : null),
           guide: guides[agent.id] || null
         };
       });
@@ -6611,7 +6612,7 @@ window.__ModuleLoader__.load({
                 { className: "chllm-sota-init-guides chllm-sota-init-login-guides" },
                 unreadyCli.map((row) => {
                   const guide = row.guide || {};
-                  const command = guide.login || (row.id === "kimi" ? "kimi login" : "mcode login");
+                  const command = row.loginCommand || guide.login || (row.id === "kimi" ? "kimi login" : "mcode login");
                   return h(
                     "div",
                     { key: "login:" + row.id, className: "chllm-sota-init-guide chllm-sota-init-login-guide" },
