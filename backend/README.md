@@ -76,6 +76,40 @@
 3. **模型设置**：Kimi reviewer 默认使用 `--model k3.2-flash`；可在 `config.roles.reviewer.cliModel` 覆盖。MiniMax 默认使用 CLI 已登录的默认模型；可设 `config.roles.designer.cliModel` / `video.cliModel`。`cliPermission`、`cliPromptMode`、`reasoningEffort`、`timeoutMs` 也可覆盖。
 4. **图片与插件**：保留 `dsh-image-gen` 及其 DashScope/Qwen 凭据；在 DSH **Plugins** 页面启用/停用“多模型协作”。安装本地插件选择 `frontend/` 目录。
 
+## 模型工作记录
+
+记录文件默认是 `%DSH_HOME%\chllm-sota\activity.jsonl`（未设置 `DSH_HOME` 时是 `~/.dsh/chllm-sota/activity.jsonl`），每行是某条记录的最新 JSON 快照，按 `id` 取最后一条即可还原状态。文件不进仓库，也不记录 API Key、环境变量或工具输出；`prompt` 会保存总指挥写的完整任务书，可能包含工作区内容，请按内部资料保护。记录写入失败只记 warning，不影响模型调用。
+
+每条记录都有 `id`、`kind`、`role`、`transport`、`model`、`status`、`startedAt`、`finishedAt`、`durationMs`、`usage`、`error`、`finishReason` 等字段。状态为 `running`（工作中）、`completed`、`failed`、`cancelled`（取消或中止）或 `interrupted`（插件禁用/进程结束时仍未收到结束事件）。
+
+| kind | 何时产生 | 说明 |
+| --- | --- | --- |
+| `model_call` | DSH 每发起一次模型请求（总指挥的每个执行步骤、原生执行者的每次请求） | 从 `agent/assistant-stream` 的 start/usage/finish/end 帧采集模型、provider、状态、token 和开始到结束的实际时长；`attemptId`、`turn`、`step` 可用于排查。原生执行者的调用带 `delegationId`。 |
+| `delegation` | `team_delegate` 委派给 DSH 原生 executor 时 | `prompt` 是总指挥写的任务书原文；`durationMs` 是整次子会话从派发到完成的时长，`usage` 是关联 `model_call` 的 token 合计，供查看任务用，**不重复计入**按模型汇总。 |
+| `cli_call` | 调用 Kimi Code CLI 或 MiniMax Code CLI 时 | `prompt` 是总指挥写的任务书原文；`durationMs` 是整个 CLI 进程的实际工作用时；`usage` 是该次调用 token；`usageByModel` 保留 Kimi wire 日志按内部模型别名分组的明细，并按模型汇总时归到该角色的 `model`。失败、超时、取消、解析失败也有记录和诊断。 |
+
+`usage` 字段统一为 `{ inputTokens, outputTokens, cacheReadTokens, cacheWriteTokens, reasoningTokens, totalTokens }`。输入按 provider 口径分为未缓存、缓存读、缓存写；`reasoningTokens` 是输出中的细节计数，不重复加总；`totalTokens` 优先取 provider 返回值，否则为 `input + output + cacheRead + cacheWrite`。DSH 的 token 来自 `usage` 流帧；MiniMax 来自 `mcode exec` 的 JSON `usage`；Kimi Code CLI 退出后从其会话 `wire.jsonl` 的 `usage.record` 汇总（数据目录默认 `~/.kimi-code`，可用 `KIMI_CODE_HOME` 覆盖）。拿不到 token 时 `usage` 为 `null`，不会伪造数字。
+
+### 读取接口
+
+`GET /plugins/chllm-sota/records` 返回最新 JSON 和工作汇总，不调用模型。支持 `limit`（默认 100，最大 500）、`offset`、`kind`、`role`、`model`、`status`、`sessionId` 查询参数；`id=<记录id>` 返回单条记录（不存在为 404）。其他方法返回 405。
+
+```json
+{
+  "ok": true,
+  "summary": {
+    "totals": { "modelCalls": 1, "delegations": 1, "durationMs": 750, "usage": { "...": "token counts" } },
+    "byModel": [
+      { "model": "kimi-k3.1-pro", "roles": ["commander"], "calls": 1, "statuses": { "completed": 1 }, "durationMs": 500, "usage": {} }
+    ],
+    "byRole": []
+  },
+  "records": []
+}
+```
+
+`byModel` / `byRole` 的 token、调用次数和时长只汇总 `model_call` 与 `cli_call`，`delegation` 只是任务及 prompt 记录，避免 DSH 原生执行者被计两次。需要看总指挥给其他 agent 的提示词时，读取 `records` 中带非空 `prompt` 的记录：原生 executor 在 `delegation`，Kimi/MiniMax 在 `cli_call`。
+
 ## 验证
 
 `backend/test/plugin.test.mjs` 当前覆盖 28 项逻辑：默认工作流结构与 DeepSeek→Kimi 交接、`confirm_requirements` 的阶段与工具权限、需求确认单/阶段跨宿主重载、默认五 Agent 的 CLI/DSH 路由、跨槽位指派、自定义工作流保存与重载、空白会话重绑与已开始会话快照、`GET/POST /workflows` 预览/校验/回滚/删除/重置、状态与初始化接口、文件存储原子读写、禁用恢复等。

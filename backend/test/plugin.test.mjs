@@ -1,16 +1,19 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { EventEmitter } from 'node:events'
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { PassThrough, Readable } from 'node:stream'
 
+import { ActivityLog, addUsage, normalizeUsage } from '../../frontend/activity.js'
 import {
   BUILTIN_WORKFLOWS,
   DEFAULT_ROLES,
   DEFAULT_WORKFLOW_ID,
   INITIALIZE_PATH,
+  RECORDS_PATH,
   STATUS_PATH,
   WORKFLOWS_PATH,
   apply,
@@ -28,6 +31,7 @@ import {
   normalizeRoleDefinitions,
   parseKimiStreamOutput,
   parseMinimaxJsonOutput,
+  readKimiUsageByModel,
   resolveRoles,
   runCliAgent,
   workflowDelegateRoles,
@@ -112,10 +116,13 @@ async function createHost(options = {}) {
   const cleanup = []
   const agents = []
   const starts = []
+  const activations = []
+  const pendingResults = new Map()
   const routes = new Map()
   const providers = new Map()
   const workflowStore = options.workflowStore || createMemoryWorkflowStore()
   const activeCatalog = options.catalog || CATALOG
+  const activity = options.activity || new ActivityLog({ path: null })
   const ctx = {
     logger: { info() {}, warn() {} },
     llm: {
@@ -133,7 +140,15 @@ async function createHost(options = {}) {
       },
       startActivation: async (request) => {
         starts.push(request)
-        return { name: request.name || `agent-${starts.length}` }
+        const index = starts.length
+        const childId = `child-${index}`
+        const name = request.name || `agent-${index}`
+        const result = options.deferResults
+          ? new Promise((resolve) => pendingResults.set(childId, resolve))
+          : Promise.resolve({ output: [], stopReason: 'completed' })
+        const activation = { name, childId, result, dispose: async () => {} }
+        activations.push(activation)
+        return activation
       },
     },
     tools: { getAll: () => [{ name: 'generate_image' }, { name: 'edit_image' }, { name: 'mo_video_generate' }] },
@@ -163,18 +178,19 @@ async function createHost(options = {}) {
       },
     }),
   }
-  await apply(ctx, {}, { detectCliAgents: () => CLI_READY, ...options, workflowStore })
+  await apply(ctx, {}, { detectCliAgents: () => CLI_READY, ...options, workflowStore, activity })
 
   async function emit(name, payload) {
     for (const fn of handlers.get(name) ?? []) await fn(payload)
   }
-  async function request(path, method = 'GET', payload) {
+  async function request(path, method = 'GET', payload, requestUrl = path) {
     const route = routes.get(path)
     if (!route) throw new Error(`missing route ${path}`)
     let responseBody
     let statusCode
     const req = Readable.from(payload === undefined ? [] : [JSON.stringify(payload)])
     req.method = method
+    req.url = requestUrl
     req.headers = payload === undefined ? {} : { 'content-type': 'application/json' }
     await route.handler(
       req,
@@ -197,6 +213,15 @@ async function createHost(options = {}) {
   async function workflowAction(action) {
     return request(WORKFLOWS_PATH, 'POST', action)
   }
+  async function records(url = RECORDS_PATH, method = 'GET') {
+    return request(RECORDS_PATH, method, undefined, url)
+  }
+  function resolveResult(childId, result) {
+    const resolve = pendingResults.get(childId)
+    if (!resolve) throw new Error(`no pending result for ${childId}`)
+    pendingResults.delete(childId)
+    resolve(result)
+  }
   function dispose() {
     for (const fn of cleanup.reverse()) fn()
   }
@@ -204,13 +229,17 @@ async function createHost(options = {}) {
     ctx,
     agents,
     starts,
+    activations,
     providers,
     workflowStore,
+    activity,
     emit,
     status,
     initialize,
     workflows,
     workflowAction,
+    records,
+    resolveResult,
     dispose,
     getRoute: (path = STATUS_PATH) => routes.get(path),
   }
@@ -360,7 +389,7 @@ test('Kimi stream-json and MiniMax JSON output parsers select the final answer',
   const minimax = parseMinimaxJsonOutput(JSON.stringify({
     schemaVersion: 1, type: 'exec.result', status: 'succeeded', output: '页面已经实现。', model: { modelId: 'MiniMax-M4' },
   }))
-  assert.deepEqual(minimax, { ok: true, text: '页面已经实现。', model: 'MiniMax-M4' })
+  assert.deepEqual(minimax, { ok: true, text: '页面已经实现。', model: 'MiniMax-M4', usage: null })
   const failed = parseMinimaxJsonOutput(JSON.stringify({ status: 'failed', error: { message: 'bad input' } }))
   assert.equal(failed.ok, false)
   assert.match(failed.error, /failed/)
@@ -1121,4 +1150,341 @@ test('DEFAULT_ROLES is immutable configuration', () => {
   assert.equal(DEFAULT_ROLES.commander.model, 'kimi-k3.1-pro')
   assert.equal(DEFAULT_ROLES.reviewer.cli, 'kimi')
   assert.equal(DEFAULT_ROLES.designer.cli, 'minimax')
+})
+
+test('usage normalization accepts DSH and CLI field names and adds disjoint counters', () => {
+  assert.deepEqual(normalizeUsage({
+    inputTokens: 100, outputTokens: 20, cacheReadTokens: 30, cacheWriteTokens: 4, reasoningTokens: 6,
+  }), {
+    inputTokens: 100, outputTokens: 20, cacheReadTokens: 30, cacheWriteTokens: 4, reasoningTokens: 6, totalTokens: 154,
+  })
+  assert.deepEqual(normalizeUsage({
+    inputOther: 10, output: 5, inputCacheRead: 3, inputCacheCreation: 2,
+  }), {
+    inputTokens: 10, outputTokens: 5, cacheReadTokens: 3, cacheWriteTokens: 2, reasoningTokens: 0, totalTokens: 20,
+  })
+  assert.equal(normalizeUsage({ foo: 'bar' }), null)
+  assert.deepEqual(addUsage({ inputTokens: 2, outputTokens: 1, totalTokens: 3 }, { cacheReadTokens: 4, totalTokens: 4 }), {
+    inputTokens: 2, outputTokens: 1, cacheReadTokens: 4, cacheWriteTokens: 0, reasoningTokens: 0, totalTokens: 7,
+  })
+})
+
+test('activity ledger persists snapshots, aggregates per model, excludes delegation duplicates, and reconciles interrupted runs', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'chllm-sota-activity-'))
+  try {
+    let clock = 1_000_000
+    const path = join(dir, 'nested', 'activity.jsonl')
+    const ledger = new ActivityLog({ path, now: () => clock })
+    const commander = ledger.startRecord({
+      kind: 'model_call', role: 'commander', model: 'kimi-k3.1-pro', provider: 'moonshotai-cn',
+    })
+    clock += 500
+    ledger.finishRecord(commander.id, {
+      status: 'completed',
+      usage: { inputTokens: 100, outputTokens: 20, cacheReadTokens: 10, cacheWriteTokens: 0, totalTokens: 130 },
+    })
+    const delegation = ledger.startRecord({
+      kind: 'delegation', role: 'executor', model: 'deepseek-flash', provider: 'deepseek-account',
+      prompt: '请修改后端并运行测试。', sessionId: 'root-1', parentSessionId: 'root-1',
+    })
+    clock += 100
+    ledger.addUsage(delegation.id, { inputTokens: 40, outputTokens: 10, totalTokens: 50 })
+    ledger.finishRecord(delegation.id, { status: 'completed', finishReason: 'completed' })
+    const reviewer = ledger.startRecord({
+      kind: 'cli_call', role: 'reviewer', model: 'k3.2-flash', prompt: '请审核改动。', transport: 'cli',
+      sessionId: 'root-1',
+    })
+    clock += 250
+    ledger.finishRecord(reviewer.id, {
+      status: 'failed', error: 'exit 4',
+      usage: { inputTokens: 50, outputTokens: 4, cacheReadTokens: 7, totalTokens: 61 },
+    })
+
+    const summary = ledger.summary()
+    assert.equal(summary.totals.modelCalls, 2) // commander model_call + reviewer cli_call; delegation is not double-counted
+    assert.equal(summary.totals.delegations, 1)
+    assert.equal(summary.totals.durationMs, 750)
+    assert.deepEqual(summary.totals.usage, {
+      inputTokens: 150, outputTokens: 24, cacheReadTokens: 17, cacheWriteTokens: 0, reasoningTokens: 0, totalTokens: 191,
+    })
+    const kimi = summary.byModel.find((row) => row.model === 'kimi-k3.1-pro')
+    assert.equal(kimi.calls, 1)
+    assert.equal(kimi.durationMs, 500)
+    assert.equal(kimi.usage.totalTokens, 130)
+    const review = summary.byModel.find((row) => row.model === 'k3.2-flash')
+    assert.deepEqual(review.statuses, { failed: 1 })
+    assert.equal(review.durationMs, 250)
+    assert.equal(ledger.list({ role: 'executor' })[0].prompt, '请修改后端并运行测试。')
+    assert.equal(ledger.list({ kind: 'cli_call' })[0].prompt, '请审核改动。')
+
+    const reloaded = new ActivityLog({ path, now: () => clock + 1000 })
+    assert.deepEqual(reloaded.summary().byModel, summary.byModel)
+    assert.equal(reloaded.list().length, 3)
+    const running = reloaded.startRecord({ kind: 'model_call', role: 'executor', model: 'deepseek-flash' })
+    clock += 4000
+    const recovered = new ActivityLog({ path, now: () => clock })
+    const interrupted = recovered.get(running.id)
+    assert.equal(interrupted.status, 'interrupted')
+    assert.equal(interrupted.durationMs, 3000)
+    assert.match(interrupted.error, /中断/)
+    const rawLines = readFileSync(path, 'utf8').trim().split(/\r?\n/)
+    assert.ok(rawLines.length >= 8)
+    assert.equal(rawLines.at(-1).includes(running.id), true)
+
+    recovered.assignAgentRole('child-x', 'executor')
+    assert.equal(recovered.get(running.id).role, 'executor')
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test('DSH assistant stream records commander call status, token usage, and wall-clock duration', async () => {
+  let clock = 2_000_000
+  const activity = new ActivityLog({ path: null, now: () => clock })
+  const host = await createHost({ activity })
+  await host.workflowAction({ action: 'apply', workflowId: 'direct' })
+  const agent = createFakeAgent('session-observe', { provider: 'deepseek-account', model: 'deepseek-flash', reasoningEffort: 'high' })
+  host.agents.push(agent)
+  await host.emit('agent/created', { agent, source: 'startup' })
+
+  await host.emit('agent/assistant-stream', {
+    agent,
+    frame: { type: 'start', attemptId: 'attempt-1', turn: 1, step: 0, revision: 1 },
+  })
+  clock += 750
+  const usage = { inputTokens: 1000, outputTokens: 100, cacheReadTokens: 800, cacheWriteTokens: 0, reasoningTokens: 20, totalTokens: 1900 }
+  await host.emit('agent/assistant-stream', {
+    agent, frame: { type: 'chunk', attemptId: 'attempt-1', revision: 1, index: 0, time: clock, chunk: { type: 'usage', usage } },
+  })
+  await host.emit('agent/assistant-stream', {
+    agent, frame: { type: 'chunk', attemptId: 'attempt-1', revision: 1, index: 1, time: clock, chunk: { type: 'finish', reason: { kind: 'stop' } } },
+  })
+  await host.emit('agent/assistant-stream', {
+    agent, frame: { type: 'end', attemptId: 'attempt-1', revision: 1, index: 2, outcome: { kind: 'committed', eventType: 'assistant/message', seq: 1 } },
+  })
+
+  let calls = activity.list({ kind: 'model_call', role: 'commander' })
+  assert.equal(calls.length, 1)
+  assert.equal(calls[0].status, 'completed')
+  assert.equal(calls[0].model, 'kimi-k3.1-pro')
+  assert.equal(calls[0].provider, 'moonshotai-cn')
+  assert.equal(calls[0].reasoningEffort, 'max')
+  assert.equal(calls[0].durationMs, 750)
+  assert.deepEqual(calls[0].usage, {
+    inputTokens: 1000, outputTokens: 100, cacheReadTokens: 800, cacheWriteTokens: 0, reasoningTokens: 20, totalTokens: 1900,
+  })
+
+  await host.emit('agent/assistant-stream', {
+    agent, frame: { type: 'start', attemptId: 'attempt-2', turn: 2, step: 0, revision: 1 },
+  })
+  clock += 300
+  await host.emit('agent/assistant-stream', {
+    agent, frame: { type: 'chunk', attemptId: 'attempt-2', revision: 1, index: 0, time: clock, chunk: { type: 'usage', usage: { inputTokens: 50, outputTokens: 0, totalTokens: 50 } } },
+  })
+  await host.emit('agent/assistant-stream', {
+    agent, frame: { type: 'chunk', attemptId: 'attempt-2', revision: 1, index: 1, time: clock, chunk: { type: 'finish', reason: { kind: 'error', failure: { message: 'boom', code: 'TEST' } } } },
+  })
+  await host.emit('agent/assistant-stream', {
+    agent, frame: { type: 'end', attemptId: 'attempt-2', revision: 1, index: 2, outcome: { kind: 'committed', eventType: 'assistant/attempt', seq: 99 } },
+  })
+  calls = activity.list({ kind: 'model_call', role: 'commander' })
+  assert.equal(calls[0].status, 'failed')
+  assert.equal(calls[0].error, 'boom')
+  assert.equal(calls[0].finishReason, 'error')
+  assert.equal(calls[0].durationMs, 300)
+  const summary = (await host.records()).body.summary
+  const kimi = summary.byModel.find((row) => row.model === 'kimi-k3.1-pro')
+  assert.equal(kimi.calls, 2)
+  assert.deepEqual(kimi.statuses, { completed: 1, failed: 1 })
+  assert.equal(kimi.durationMs, 1050)
+  assert.equal(kimi.usage.totalTokens, 1950)
+})
+
+test('native delegation records the exact task prompt and executor tokens without double counting', async () => {
+  let clock = 3_000_000
+  const activity = new ActivityLog({ path: null, now: () => clock })
+  const host = await createHost({ activity, deferResults: true })
+  await host.workflowAction({ action: 'apply', workflowId: 'direct' })
+  const baseline = { provider: 'deepseek-account', model: 'deepseek-flash', reasoningEffort: 'high' }
+  const parent = createFakeAgent('session-native-parent', baseline)
+  host.agents.push(parent)
+  await host.emit('agent/created', { agent: parent, source: 'startup' })
+  const definition = parent.tools[0]
+  const result = await definition.execute(
+    { role: 'executor', description: '实现后端接口', task: '请实现接口并运行测试，完成后回报 diff 和测试结果。' },
+    { agent: parent, signal: new AbortController().signal },
+  )
+  assert.equal(result.name, 'agent-1')
+  const delegation = activity.list({ kind: 'delegation' })[0]
+  assert.equal(delegation.role, 'executor')
+  assert.equal(delegation.model, 'deepseek-flash')
+  assert.equal(delegation.prompt, '请实现接口并运行测试，完成后回报 diff 和测试结果。')
+  assert.equal(delegation.status, 'running')
+  assert.equal(delegation.agentId, 'child-1')
+
+  const child = createFakeAgent('child-1', baseline)
+  child.session.header = { origin: 'subagent', parentSession: 'session-native-parent', delegationDepth: 1 }
+  host.agents.push(child)
+  clock += 100
+  await host.emit('agent/assistant-stream', {
+    agent: child, frame: { type: 'start', attemptId: 'exec-attempt-1', turn: 1, step: 0, revision: 1 },
+  })
+  clock += 400
+  await host.emit('agent/assistant-stream', {
+    agent: child,
+    frame: { type: 'chunk', attemptId: 'exec-attempt-1', revision: 1, index: 0, time: clock, chunk: { type: 'usage', usage: { inputTokens: 300, outputTokens: 80, cacheReadTokens: 200, totalTokens: 580 } } },
+  })
+  await host.emit('agent/assistant-stream', {
+    agent: child, frame: { type: 'chunk', attemptId: 'exec-attempt-1', revision: 1, index: 1, time: clock, chunk: { type: 'finish', reason: { kind: 'tool-calls' } } },
+  })
+  await host.emit('agent/assistant-stream', {
+    agent: child, frame: { type: 'end', attemptId: 'exec-attempt-1', revision: 1, index: 2, outcome: { kind: 'committed', eventType: 'assistant/message', seq: 1 } },
+  })
+  const call = activity.list({ kind: 'model_call', role: 'executor' })[0]
+  assert.equal(call.model, 'deepseek-flash')
+  assert.equal(call.status, 'completed')
+  assert.equal(call.durationMs, 400)
+  assert.equal(call.delegationId, delegation.id)
+  assert.equal(activity.get(delegation.id).usage.totalTokens, 580)
+  assert.equal(activity.get(delegation.id).status, 'running')
+
+  clock += 200
+  host.resolveResult('child-1', { output: [{ type: 'text', text: '完成' }], stopReason: 'completed' })
+  await new Promise((resolve) => setImmediate(resolve))
+  const done = activity.get(delegation.id)
+  assert.equal(done.status, 'completed')
+  assert.equal(done.finishReason, 'completed')
+  assert.equal(done.durationMs, 700)
+  const summary = (await host.records()).body.summary
+  const deepseek = summary.byModel.find((row) => row.model === 'deepseek-flash')
+  assert.equal(deepseek.calls, 1)
+  assert.equal(deepseek.usage.totalTokens, 580)
+  assert.equal(deepseek.durationMs, 400)
+  assert.equal(summary.totals.delegations, 1)
+})
+
+test('CLI Kimi reviewer token usage is read from the CLI wire log and linked to its recorded prompt', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'chllm-sota-kimi-wire-'))
+  try {
+    const kimiHome = join(dir, '.kimi-code')
+    const sessionId = 'sess-kimi-1'
+    const sessionDir = join(kimiHome, 'sessions', 'workspace-key', sessionId)
+    mkdirSync(join(sessionDir, 'agents', 'main'), { recursive: true })
+    writeFileSync(join(kimiHome, 'session_index.jsonl'), `${JSON.stringify({ sessionId, sessionDir })}\n`)
+    const wire = [
+      { type: 'metadata', protocol_version: '1.5' },
+      { type: 'usage.record', model: 'kimi-code/k3.2-flash', usage: { inputOther: 100, output: 20, inputCacheRead: 30, inputCacheCreation: 4 } },
+      { type: 'usage.record', model: 'kimi-code/k3.2-flash', usage: { inputOther: 10, output: 5, inputCacheRead: 0, inputCacheCreation: 0 } },
+    ].map((entry) => JSON.stringify(entry)).join('\n') + '\n'
+    writeFileSync(join(sessionDir, 'agents', 'main', 'wire.jsonl'), wire)
+    const env = { KIMI_CODE_HOME: kimiHome }
+    const readUsage = readKimiUsageByModel(sessionId, env)
+    assert.deepEqual(readUsage, {
+      usage: { inputTokens: 110, outputTokens: 25, cacheReadTokens: 30, cacheWriteTokens: 4, reasoningTokens: 0, totalTokens: 169 },
+      byModel: {
+        'kimi-code/k3.2-flash': {
+          inputTokens: 110, outputTokens: 25, cacheReadTokens: 30, cacheWriteTokens: 4, reasoningTokens: 0, totalTokens: 169,
+        },
+      },
+    })
+
+    let clock = 4_000_000
+    const activity = new ActivityLog({ path: null, now: () => clock })
+    const definitions = normalizeRoleDefinitions()
+    const task = '审核刚才的实现并说明是否通过。'
+    const child = createFakeChild({
+      stdout: `${JSON.stringify({ role: 'assistant', content: '审核通过' })}\n${JSON.stringify({ type: 'session.resume_hint', session_id: sessionId })}\n`,
+    })
+    const run = runCliAgent({
+      roleId: 'reviewer', spec: definitions.reviewer, task, cwd: 'D:\\work',
+      signal: new AbortController().signal, executable: 'kimi.cmd',
+      spawnCommand: () => child, env, timeoutMs: 5000, ledger: activity, parentSessionId: 'root-session-1',
+    })
+    clock += 1250
+    const result = await run.result
+    await run.dispose()
+    assert.equal(result.stopReason, 'completed')
+    const record = activity.list({ kind: 'cli_call' })[0]
+    assert.equal(record.role, 'reviewer')
+    assert.equal(record.model, 'k3.2-flash')
+    assert.equal(record.prompt, task)
+    assert.equal(record.status, 'completed')
+    assert.equal(record.durationMs, 1250)
+    assert.equal(record.sessionId, 'root-session-1')
+    assert.equal(record.usage.totalTokens, 169)
+    assert.equal(record.usageByModel['kimi-code/k3.2-flash'].inputTokens, 110)
+    const summary = activity.summary()
+    assert.equal(summary.byModel.find((row) => row.model === 'k3.2-flash').usage.totalTokens, 169)
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test('MiniMax CLI JSON usage is stored as a CLI work record with task prompt and model id', async () => {
+  let clock = 5_000_000
+  const activity = new ActivityLog({ path: null, now: () => clock })
+  const definitions = normalizeRoleDefinitions()
+  const task = '完成前端页面并按验收标准检查。'
+  const run = runCliAgent({
+    roleId: 'designer', spec: definitions.designer, task, cwd: 'D:\\work',
+    signal: new AbortController().signal, executable: 'mcode.exe',
+    spawnCommand: () => createFakeChild({
+      stdout: JSON.stringify({
+        schemaVersion: 1, type: 'exec.result', status: 'succeeded', output: '页面完成',
+        model: { modelId: 'MiniMax-M4' }, usage: { totalTokens: 150, inputTokens: 120, outputTokens: 30 },
+      }),
+    }),
+    timeoutMs: 5000, ledger: activity, parentSessionId: 'root-designer-1',
+  })
+  clock += 600
+  const result = await run.result
+  await run.dispose()
+  assert.equal(result.stopReason, 'completed')
+  const record = activity.list({ kind: 'cli_call' })[0]
+  assert.equal(record.role, 'designer')
+  assert.equal(record.model, 'MiniMax-M4')
+  assert.equal(record.prompt, task)
+  assert.equal(record.status, 'completed')
+  assert.equal(record.durationMs, 600)
+  assert.deepEqual(record.usage, {
+    inputTokens: 120, outputTokens: 30, cacheReadTokens: 0, cacheWriteTokens: 0, reasoningTokens: 0, totalTokens: 150,
+  })
+  assert.equal(activity.summary().byModel.find((row) => row.model === 'MiniMax-M4').calls, 1)
+})
+
+test('GET records endpoint exposes per-model summary and prompts with filtering and validation', async () => {
+  let clock = 6_000_000
+  const activity = new ActivityLog({ path: null, now: () => clock })
+  const c = activity.startRecord({ kind: 'model_call', role: 'commander', model: 'kimi-k3.1-pro', provider: 'moonshotai-cn' })
+  clock += 100
+  activity.finishRecord(c.id, { status: 'completed', usage: { inputTokens: 10, outputTokens: 2, totalTokens: 12 } })
+  const r = activity.startRecord({
+    kind: 'cli_call', role: 'reviewer', model: 'k3.2-flash', transport: 'cli', prompt: '请审核这次变更。', sessionId: 'root-records',
+  })
+  clock += 200
+  activity.finishRecord(r.id, { status: 'completed', usage: { inputTokens: 20, outputTokens: 3, totalTokens: 23 } })
+  const host = await createHost({ activity })
+
+  const all = await host.records()
+  assert.equal(all.statusCode, 200)
+  assert.equal(all.body.ok, true)
+  assert.equal(all.body.storagePath, null)
+  assert.equal(all.body.persistenceError, null)
+  assert.equal(all.body.totalRecords, 2)
+  assert.equal(all.body.records.length, 2)
+  assert.equal(all.body.records[0].prompt, '请审核这次变更。')
+  const kimi = all.body.summary.byModel.find((row) => row.model === 'kimi-k3.1-pro')
+  assert.equal(kimi.durationMs, 100)
+  assert.equal(kimi.usage.totalTokens, 12)
+  assert.equal(all.body.summary.totals.usage.totalTokens, 35)
+
+  const filtered = await host.records(`${RECORDS_PATH}?role=reviewer&kind=cli_call&status=completed&limit=1`)
+  assert.equal(filtered.body.records.length, 1)
+  assert.equal(filtered.body.records[0].id, r.id)
+  const single = await host.records(`${RECORDS_PATH}?id=${encodeURIComponent(r.id)}`)
+  assert.equal(single.body.record.id, r.id)
+  const notFound = await host.records(`${RECORDS_PATH}?id=no-such-record`)
+  assert.equal(notFound.statusCode, 404)
+  const wrongMethod = await host.records(RECORDS_PATH, 'POST')
+  assert.equal(wrongMethod.statusCode, 405)
 })
