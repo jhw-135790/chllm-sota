@@ -37,15 +37,15 @@
 
 ## 输入框里的「多模态协作」小窗
 
-DSH 输入框左下工具行（权限控制之后）新增一个小胶囊「多模态协作 · 已开启」，注册在 `conversation.input.left` 槽位；它的数据来自只读接口 `GET /plugins/chllm-sota/session-status?sessionId=…`。组件自带所需样式（`pulseCss`，随组件挂载，离开页面也生效），不依赖工作流页面先打开。
+DSH 输入框左下工具行（权限控制 / 可选计划控件之后）新增一个小胶囊「多模态协作 · 已开启」，注册在 `conversation.input.left` 槽位；它的数据来自只读接口 `GET /plugins/chllm-sota/session-status?sessionId=…`。组件自带所需样式（`pulseCss`，随组件挂载，离开页面也生效），不依赖工作流页面先打开。
 
 点击后弹出进度卡（通过宿主的 `useDocumentPortal` 挂到文档体、在输入框上方展开；支持点外关闭、Escape 关闭并把焦点还给入口，关闭按钮也可用）：
 
-- **现在处于**：第 N / M 步、阶段名、阶段说明与负责模型（带模型娘小头像）。在需求阶段显示 DeepSeek V4.1 Flash；规划阶段显示 Kimi K3.1 Pro；并行实施同时显示 DeepSeek 与 MiniMax M4；独立审查显示 Kimi K3.2 Flash；最后一步是验收交付。
+- **现在处于**：第 N / M 步、阶段名、阶段说明与负责模型（带模型娘小头像）。在需求阶段显示 DeepSeek V4.1 Flash；规划阶段显示 Kimi K3.1 Pro；并行实施同时显示 DeepSeek 与 MiniMax M4；独立审查显示 Kimi K3.2 Flash；最后一步是验收交付（总指挥完成收尾后显示“已完成”）。
 - **下一步**：下一个启用阶段和负责模型；**接下来**：后续还启用的 2–3 个阶段一览。
-- 状态：总指挥 / 原生 worker 的记录在跑时显示“进行中”，否则显示“等待推进”；未接入工作流的会话显示“当前会话尚未接入”，并提示下一条消息后接入；未知会话会展示当前默认工作流首步；接口失败可重试。
-- 数据会在弹窗打开时立刻读取，并在打开期间每 3 秒自动刷新。阶段判定：`phase=requirements` 是需求澄清；`phase=manager` 且还没有本会话的 `delegation` / `cli_call` 记录时为规划管理；之后按最新一条 worker 记录推断到并行实施 / 独立审查 / 视频 / 交付（有任务在跑时优先显示正在进行的阶段）。
-- 弹窗底部「打开工作流选择」通过 `layout.selectPanel('chllm-sota')` 切到工作流编排页；`apply` 注册了 `conversation.input.left` 列表项（id `chllm-sota-pulse`，order 20）。
+- 状态：只有当前阶段真正有对应负责者在跑时才显示“进行中”（`stepRunning`）；若只是总指挥的根级模型调用在跑（如阶段间的整理），显示“总指挥处理中”，不会把上一位 worker 误标为进行中；最后交付完成后显示“已完成”。未接入工作流的会话显示“当前会话尚未接入”，并提示下一条消息后接入；未知会话会展示当前默认工作流首步；接口失败可重试。
+- 数据会在弹窗打开时立刻读取，并在打开期间每 3 秒自动刷新；弹窗底部明确标注“按工作流与最近记录推断 · 3 秒刷新”。阶段判定：`phase=requirements` 是需求澄清；`phase=manager` 且还没有本会话的 `delegation` / `cli_call` 记录时为规划管理；之后按最新一条 worker 记录推断到并行实施 / 独立审查 / 视频。若 `nextStep=deliver` 且最后一批 worker 都已完成，之后又出现新的根级 `commander` `model_call`，推进到验收交付；该调用完成且没有 running 记录时 `completed=true`（显示“已完成”）。没有收尾信号时保留最后已到达的 worker 阶段，不臆测已验收。
+- 弹窗底部「打开工作流选择」通过 `layout.selectPanel('chllm-sota')` 切到工作流编排页；`apply` 注册了 `conversation.input.left` 列表项（id `chllm-sota-pulse`，order 20）。该 slot 在 `InputBar` 的权限/计划 `.modes` 之后（它没有更靠前的独立 slot），所以现实顺序是“完全权限 → 计划控件（如显示）→ 多模态协作小窗”。
 
 ## 简介、作者的话与配图
 

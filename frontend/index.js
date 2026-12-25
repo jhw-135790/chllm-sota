@@ -1020,23 +1020,64 @@ function recordStartedAt(record) {
   return Number.isFinite(value) ? value : 0
 }
 
+function recordFinishedAt(record) {
+  const value = Date.parse(record && (record.finishedAt || record.startedAt))
+  return Number.isFinite(value) ? value : 0
+}
+
+function isRootLeadCall(record) {
+  return Boolean(
+    record &&
+      record.kind === 'model_call' &&
+      record.role === 'commander' &&
+      !record.delegationId
+  )
+}
+
+/**
+ * Whether a running activity belongs to the displayed stage. A plain DSH
+ * model call is commander work while planning/delivering (and the requirements
+ * agent before handoff); during build/review/video only the matching workers
+ * count, so a commander model call after a worker finished never paints that
+ * worker's stage as still running.
+ */
+export function stepHasRunningActivity(step, records = []) {
+  if (!step) return false
+  for (const record of Array.isArray(records) ? records : []) {
+    if (!record || record.status !== 'running') continue
+    if (record.kind === 'model_call' && !record.delegationId) {
+      if (step === 'requirements' || step === 'plan' || step === 'deliver') return true
+      continue
+    }
+    if (PULSE_STEP_FOR_WORKER_ROLE[record.role] === step) return true
+  }
+  return false
+}
+
 /**
  * Thin, read-only inference used by the composer pulse. Requirements and
  * handoff are exact (`phase`); inside the manager phase the latest delegation
  * or CLI call is the most trustworthy hint available. A completed build with
  * no reviewer keeps "build" as the last reached step and points to the next
  * configured step, which keeps "next" honest without inventing completion.
+ *
+ * When the worker stage immediately before `deliver` is complete and the lead
+ * has started a fresh root-level model call afterwards, the lead is closing
+ * out (or delivering), so the displayed step advances to `deliver`. This is
+ * the only way the terminal stage can be reached; without that signal we stay
+ * honest and keep the last worker stage.
  */
 export function inferWorkflowStage(workflow, phase, records = []) {
   const steps = workflowStageKeys(workflow)
-  if (!workflow || !steps.length) return { steps, step: null, nextStep: null }
-  if (!phase) return { steps, step: null, nextStep: steps[0] || null }
+  if (!workflow || !steps.length) return { steps, step: null, nextStep: null, inferred: false, completed: false }
+  if (!phase) return { steps, step: null, nextStep: steps[0] || null, inferred: false, completed: false }
   if (phase === 'requirements' && steps.includes('requirements')) {
-    return { steps, step: 'requirements', nextStep: steps[1] || null }
+    return { steps, step: 'requirements', nextStep: steps[1] || null, inferred: false, completed: false }
   }
-  if (phase !== 'manager') return { steps, step: null, nextStep: steps[0] || null }
+  if (phase !== 'manager') return { steps, step: null, nextStep: steps[0] || null, inferred: false, completed: false }
 
-  const workers = (Array.isArray(records) ? records : [])
+  const allRecords = Array.isArray(records) ? records : []
+  const workers = allRecords
     .map((record, index) => ({ record, index }))
     .filter(({ record }) => record && (record.kind === 'delegation' || record.kind === 'cli_call'))
     .sort((a, b) => (recordStartedAt(b.record) - recordStartedAt(a.record)) || (a.index - b.index))
@@ -1059,8 +1100,36 @@ export function inferWorkflowStage(workflow, phase, records = []) {
     if (bestIndex < 0) step = steps.includes('build') ? 'build' : 'plan'
   }
   if (!steps.includes(step)) step = 'plan'
-  const index = steps.indexOf(step)
-  return { steps, step, nextStep: index >= 0 ? steps[index + 1] || null : null }
+  let index = steps.indexOf(step)
+  let nextStep = index >= 0 ? steps[index + 1] || null : null
+  let completed = false
+
+  if (nextStep === 'deliver' && workers.length && !workers.some((record) => record.status === 'running')) {
+    const latestEnd = Math.max(...workers.map(recordFinishedAt), 0)
+    const workerPositions = workers.map((record) => allRecords.indexOf(record)).filter((position) => position >= 0)
+    const newestWorkerPosition = workerPositions.length ? Math.min(...workerPositions) : -1
+    // `activity.list()` returns newest-first. Timestamps can land in the same
+    // millisecond in tests/fast machines, so use that order as a tie-breaker.
+    const isLeadAfterLatestWorker = (record) => {
+      if (!isRootLeadCall(record)) return false
+      const startedAt = recordStartedAt(record)
+      if (startedAt > latestEnd) return true
+      if (startedAt < latestEnd) return false
+      const position = allRecords.indexOf(record)
+      return position >= 0 && (newestWorkerPosition < 0 || position < newestWorkerPosition)
+    }
+    const leadAfter = allRecords.some(isLeadAfterLatestWorker)
+    if (leadAfter) {
+      step = 'deliver'
+      index = steps.indexOf('deliver')
+      nextStep = null
+      completed =
+        !allRecords.some((record) => record.status === 'running') &&
+        allRecords.some((record) => isLeadAfterLatestWorker(record) && record.status === 'completed')
+    }
+  }
+
+  return { steps, step, nextStep, inferred: true, completed }
 }
 
 function summarizeSessionActivity(records) {
@@ -2778,6 +2847,7 @@ export async function apply(ctx, rawConfig = {}, options = {}) {
     const records = activity.list({ sessionId: trimmed, limit: 500 })
     const stage = inferWorkflowStage(workflow, phase, records)
     const running = records.some((record) => record.status === 'running')
+    const stepRunning = stepHasRunningActivity(stage.step, records)
     return {
       ok: true,
       plugin: PLUGIN_NAME,
@@ -2794,7 +2864,10 @@ export async function apply(ctx, rawConfig = {}, options = {}) {
       steps: stage.steps,
       step: stage.step,
       nextStep: stage.nextStep,
+      inferred: stage.inferred === true,
+      completed: stage.completed === true,
       running,
+      stepRunning,
       activity: summarizeSessionActivity(records),
       updatedAt: (saved && saved.updatedAt) || null,
     }

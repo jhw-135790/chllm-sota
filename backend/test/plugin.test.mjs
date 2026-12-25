@@ -1511,6 +1511,9 @@ test('session status endpoint reports current, next and upcoming workflow steps'
   assert.deepEqual(unknown.body.steps, ['requirements', 'plan', 'build', 'review', 'deliver'])
   assert.equal(unknown.body.step, null)
   assert.equal(unknown.body.nextStep, 'requirements')
+  assert.equal(unknown.body.inferred, false)
+  assert.equal(unknown.body.stepRunning, false)
+  assert.equal(unknown.body.completed, false)
 
   const baseline = { provider: 'deepseek-account', model: 'deepseek-flash', reasoningEffort: 'high' }
   const agent = createFakeAgent('session-pulse', baseline)
@@ -1524,6 +1527,8 @@ test('session status endpoint reports current, next and upcoming workflow steps'
   assert.equal(response.body.phase, 'requirements')
   assert.equal(response.body.step, 'requirements')
   assert.equal(response.body.nextStep, 'plan')
+  assert.equal(response.body.inferred, false)
+  assert.equal(response.body.stepRunning, false)
   assert.equal(response.body.workflow.id, 'standard')
 
   await confirmRequirements(agent)
@@ -1531,6 +1536,8 @@ test('session status endpoint reports current, next and upcoming workflow steps'
   assert.equal(response.body.phase, 'manager')
   assert.equal(response.body.step, 'plan')
   assert.equal(response.body.nextStep, 'build')
+  assert.equal(response.body.inferred, true)
+  assert.equal(response.body.stepRunning, false)
 
   const delegate = activeTool(agent, 'team_delegate')
   await delegate.execute(
@@ -1541,6 +1548,7 @@ test('session status endpoint reports current, next and upcoming workflow steps'
   assert.equal(response.body.step, 'build')
   assert.equal(response.body.nextStep, 'review')
   assert.equal(response.body.running, true)
+  assert.equal(response.body.stepRunning, true)
   assert.equal(response.body.activity.delegations, 1)
 
   host.resolveResult('child-1', { output: [{ type: 'text', text: '完成' }], stopReason: 'completed' })
@@ -1549,6 +1557,23 @@ test('session status endpoint reports current, next and upcoming workflow steps'
   assert.equal(response.body.step, 'build')
   assert.equal(response.body.nextStep, 'review')
   assert.equal(response.body.running, false)
+  assert.equal(response.body.stepRunning, false)
+
+  // A commander model call during an intermediate stage is lead work, not
+  // evidence that the build worker is still running.
+  const leadDuringBuild = host.activity.startRecord({
+    kind: 'model_call', role: 'commander', model: 'kimi-k3.1-pro', transport: 'dsh',
+    sessionId: 'session-pulse',
+  })
+  response = await host.sessionStatus('session-pulse')
+  assert.equal(response.body.step, 'build')
+  assert.equal(response.body.nextStep, 'review')
+  assert.equal(response.body.running, true)
+  assert.equal(response.body.stepRunning, false)
+  host.activity.finishRecord(leadDuringBuild.id, { status: 'completed' })
+  response = await host.sessionStatus('session-pulse')
+  assert.equal(response.body.running, false)
+  assert.equal(response.body.stepRunning, false)
 
   const review = host.activity.startRecord({
     kind: 'cli_call', role: 'reviewer', model: 'k3.2-flash', transport: 'cli',
@@ -1558,6 +1583,7 @@ test('session status endpoint reports current, next and upcoming workflow steps'
   assert.equal(response.body.step, 'review')
   assert.equal(response.body.nextStep, 'deliver')
   assert.equal(response.body.running, true)
+  assert.equal(response.body.stepRunning, true)
 
   host.activity.finishRecord(review.id, {
     status: 'completed',
@@ -1567,6 +1593,28 @@ test('session status endpoint reports current, next and upcoming workflow steps'
   assert.equal(response.body.step, 'review')
   assert.equal(response.body.nextStep, 'deliver')
   assert.equal(response.body.running, false)
+  assert.equal(response.body.stepRunning, false)
+  assert.equal(response.body.completed, false)
   assert.equal(response.body.activity.totalTokens, 120)
-  assert.equal(response.body.activity.calls, 1)
+  assert.equal(response.body.activity.calls, 2)
+
+  // A fresh root-level lead model call after the last worker completes enters
+  // delivery; when it completes without new work the pulse reports completion.
+  const deliveryCall = host.activity.startRecord({
+    kind: 'model_call', role: 'commander', model: 'kimi-k3.1-pro', transport: 'dsh',
+    sessionId: 'session-pulse',
+  })
+  response = await host.sessionStatus('session-pulse')
+  assert.equal(response.body.step, 'deliver')
+  assert.equal(response.body.nextStep, null)
+  assert.equal(response.body.running, true)
+  assert.equal(response.body.stepRunning, true)
+  assert.equal(response.body.completed, false)
+  host.activity.finishRecord(deliveryCall.id, { status: 'completed' })
+  response = await host.sessionStatus('session-pulse')
+  assert.equal(response.body.step, 'deliver')
+  assert.equal(response.body.nextStep, null)
+  assert.equal(response.body.running, false)
+  assert.equal(response.body.stepRunning, false)
+  assert.equal(response.body.completed, true)
 })

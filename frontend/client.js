@@ -416,7 +416,8 @@ window.__ModuleLoader__.load({
     Object.assign(dictionaries.zh, workflowDictionaries.zh);
     Object.assign(dictionaries.en, workflowDictionaries.en);
     Object.assign(dictionaries.zh, {
-      "pulse.autoRefresh": "状态自动刷新",
+      "pulse.autoRefresh": "按工作流与最近记录推断 · 3 秒刷新",
+      "pulse.completed": "已完成",
       "pulse.current": "现在处于",
       "pulse.descDeliver": "总指挥汇总交付物、验证情况与风险，完成验收。",
       "pulse.enabled": "已开启",
@@ -426,8 +427,10 @@ window.__ModuleLoader__.load({
       "pulse.label": "多模态协作",
       "pulse.loadError": "协作进度暂时读取不到",
       "pulse.loading": "正在读取协作进度…",
+      "pulse.leadWorking": "总指挥处理中",
       "pulse.next": "下一步",
-      "pulse.noNext": "已到最后一步，接下来完成交付。",
+      "pulse.noNext": "已是最后一步，完成验收与交付。",
+      "pulse.doneBody": "本次协作已完成验收交付。",
       "pulse.openWorkflow": "打开工作流选择",
       "pulse.owner": "负责",
       "pulse.retry": "重试",
@@ -438,7 +441,7 @@ window.__ModuleLoader__.load({
       "pulse.unmanagedBody": "发送下一条消息后，会按当前工作流开始协作。",
       "pulse.unmanagedTitle": "当前会话尚未接入",
       "pulse.upcoming": "接下来",
-      "pulse.waiting": "等待推进",
+      "pulse.waiting": "等待中",
       "pulse.waitingStart": "等待开始",
       "pulse.workflow": "当前工作流",
       "author.kicker": "作者的话",
@@ -450,7 +453,8 @@ window.__ModuleLoader__.load({
       "author.imageAlt": "五位模型娘并肩站在红色背景前，画面下方写着：战无不胜的开源思想万岁。"
     });
     Object.assign(dictionaries.en, {
-      "pulse.autoRefresh": "Auto-refreshing",
+      "pulse.autoRefresh": "Inferred from workflow + latest activity · 3s refresh",
+      "pulse.completed": "Completed",
       "pulse.current": "Now at",
       "pulse.descDeliver": "The lead consolidates deliverables, verification, and risks for final acceptance.",
       "pulse.enabled": "Enabled",
@@ -460,8 +464,10 @@ window.__ModuleLoader__.load({
       "pulse.label": "Multimodal collaboration",
       "pulse.loadError": "Collaboration progress is unavailable",
       "pulse.loading": "Reading collaboration progress…",
+      "pulse.leadWorking": "Lead working",
       "pulse.next": "Next up",
-      "pulse.noNext": "This is the last step — finish delivery next.",
+      "pulse.noNext": "Final step — wrap up and deliver.",
+      "pulse.doneBody": "This collaboration has completed delivery.",
       "pulse.openWorkflow": "Open Workflow studio",
       "pulse.owner": "Owner",
       "pulse.retry": "Retry",
@@ -472,7 +478,7 @@ window.__ModuleLoader__.load({
       "pulse.unmanagedBody": "After your next message, collaboration starts with the active workflow.",
       "pulse.unmanagedTitle": "This session is not connected yet",
       "pulse.upcoming": "Then",
-      "pulse.waiting": "Up next",
+      "pulse.waiting": "Waiting",
       "pulse.waitingStart": "Waiting to start",
       "pulse.workflow": "Active workflow",
       "author.kicker": "A note from the author",
@@ -2923,8 +2929,7 @@ window.__ModuleLoader__.load({
         transition: transform 0.18s ease, box-shadow 0.18s ease;
       }
 
-      .chllm-sota-intro-row img:hover,
-      .chllm-sota-intro-row .chllm-sota-intro-workflow:hover {
+      .chllm-sota-intro-row img:hover {
         transform: translateY(-2px);
       }
 
@@ -3911,7 +3916,13 @@ window.__ModuleLoader__.load({
           ? h(
               "figure",
               { className: "chllm-sota-author-art" },
-              h("img", { src: ASSETS["author.cover"], alt: tx("author.imageAlt") })
+              h("img", {
+                src: ASSETS["author.cover"],
+                alt: tx("author.imageAlt"),
+                width: 2000,
+                height: 1500,
+                decoding: "async"
+              })
             )
           : null
       );
@@ -5861,8 +5872,11 @@ window.__ModuleLoader__.load({
         }
       }, [open, Boolean(coords)]);
 
-      function closePopover() {
+      function closePopover(focusTrigger) {
         setOpen(false);
+        if (focusTrigger && triggerRef.current && typeof triggerRef.current.focus === "function") {
+          triggerRef.current.focus({ preventScroll: true });
+        }
       }
 
       function togglePopover() {
@@ -5958,6 +5972,11 @@ window.__ModuleLoader__.load({
       const nextIndex = status && status.nextStep ? steps.indexOf(status.nextStep) : -1;
       const upcoming = nextIndex >= 0 ? steps.slice(nextIndex + 1) : [];
       const workflowName = workflow ? wfDisplayName(workflow, english) : tx("pulse.label");
+      const stepRunning = Boolean(
+        status && (typeof status.stepRunning === "boolean" ? status.stepRunning : status.running)
+      );
+      const leadWorking = Boolean(status && status.running && !stepRunning);
+      const allDone = Boolean(status && status.completed === true);
 
       function renderTrack() {
         if (!steps.length) return null;
@@ -5971,7 +5990,7 @@ window.__ModuleLoader__.load({
                 "chllm-pulse-track-seg" +
                 (index < currentIndex ? " is-done" : "") +
                 (index === currentIndex ? " is-current" : "") +
-                (status && status.running && index === currentIndex ? " is-running" : "")
+                (stepRunning && index === currentIndex ? " is-running" : "")
             })
           )
         );
@@ -5987,8 +6006,16 @@ window.__ModuleLoader__.load({
         const description = idle
           ? (status.known ? tx("pulse.idleBody") : tx("pulse.unmanagedBody"))
           : stepDescription(currentStep);
-        const stateClass = idle ? "is-idle" : status.running ? "is-live" : "is-waiting";
-        const stateLabel = idle ? tx("pulse.waitingStart") : status.running ? tx("pulse.running") : tx("pulse.waiting");
+        const stateClass = idle ? "is-idle" : stepRunning || allDone ? "is-live" : "is-waiting";
+        const stateLabel = idle
+          ? tx("pulse.waitingStart")
+          : allDone
+            ? tx("pulse.completed")
+            : stepRunning
+              ? tx("pulse.running")
+              : leadWorking
+                ? tx("pulse.leadWorking")
+                : tx("pulse.waiting");
         return h(
           "section",
           { className: "chllm-pulse-current" + (idle ? " is-idle" : ""), "aria-live": "polite" },
@@ -6045,7 +6072,7 @@ window.__ModuleLoader__.load({
             "div",
             { className: "chllm-pulse-finish" },
             h("span", { className: "chllm-pulse-finish-icon", "aria-hidden": true }, h(Icon, { d: ICONS.check, size: 14 })),
-            h("span", null, tx("pulse.noNext"))
+            h("span", null, tx(allDone ? "pulse.doneBody" : "pulse.noNext"))
           );
         }
         return h(
@@ -6170,7 +6197,7 @@ window.__ModuleLoader__.load({
               className: "chllm-pulse-panel",
               role: "dialog",
               "aria-labelledby": titleId,
-              "aria-busy": loading ? "true" : undefined,
+              "aria-busy": loading && !status ? "true" : undefined,
               tabIndex: -1,
               style: {
                 left: coords.left + "px",
@@ -6208,7 +6235,7 @@ window.__ModuleLoader__.load({
                   type: "button",
                   className: "chllm-pulse-close",
                   "aria-label": tx("initClose"),
-                  onClick: closePopover
+                  onClick: () => closePopover(true)
                 },
                 h(Icon, { d: ICONS.close, size: 14 })
               )

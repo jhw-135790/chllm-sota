@@ -76,7 +76,8 @@
 
 - `sessionId`、`known`（有已保存或活动的会话快照）、`managed`（当前进程里仍有被接管的 Agent）、`phase`、`requirementsOutcome`、`hasUserInput`、`updatedAt`；
 - `workflow`（完整规范化定义）、`agents`（含 `family` / `name` / `available` 的 Agent 目录）与 `workflowStageKeys` 生成的 `steps`；
-- `step`（当前阶段；未接入会话为 `null`）、`nextStep`（下一个启用阶段；无下一步为 `null`）、`running`（本会话是否有 `running` 活动记录）；
+- `step`（当前阶段；未接入会话为 `null`）、`nextStep`（下一个启用阶段；无下一步为 `null`）、`inferred`（`step` 是否由活动记录推断）、`completed`（总指挥在最后阶段收尾完成时为 `true`）；
+- `running`（本会话是否有任意 `running` 活动记录）与 `stepRunning`（是否真的有当前阶段的负责者在跑；总指挥在中间阶段处理收尾时 `running=true` 但 `stepRunning=false`，小窗显示“总指挥处理中”而不是把上一位 worker 标成“进行中”）；
 - `activity: { records, calls, delegations, running, totalTokens, durationMs }` 会话级摘要（`calls` = `model_call` + `cli_call`，不含 `delegation`，与全局汇总口径一致）。
 
 阶段键固定为 `requirements`（需求启用时）、`plan`、`build`（后端或前端启用时）、`review`（启用审核时）、`video`（启用视频时）、`deliver`。判定规则（`inferWorkflowStage`）：
@@ -85,10 +86,11 @@
 2. `phase=manager` 且该 `sessionId` 没有 `delegation` / `cli_call` 记录 → `plan`；
 3. 有 worker 记录：优先取状态为 `running` 的记录，否则取 `startedAt` 最新的一条，按 `role` 映射：`executor` / `designer` → `build`，`reviewer` → `review`，`video` → `video`；
 4. 当前步骤之后的下一个 `steps` 元素即 `nextStep`；若当前记录已到最后一个阶段则为 `null`。
+5. 当 `nextStep=deliver` 且没有 running worker 时，若在最后一批 worker 的结束时间之后出现新的根级 `commander` `model_call`（以 `activity.list()` 的新→旧顺序处理同毫秒并列），就进入 `deliver`、`nextStep=null`；该 `model_call` 完成且无任何 running 记录时 `completed=true`。没有这个信号时仍保留最后已到达的 worker 阶段，不臆测“已验收”。
 
-这只是当前可观察记录下的“最近进展”推断（不额外写入会话日志，不改阶段状态）；若一个阶段没有 worker 记录（例如总指挥兼任实现或自我审查），会继续显示规划阶段与下一步。客户端在弹窗打开时立即刷新，打开期间每 3 秒刷新；`step` 为空且 `known=false` 时显示“当前会话尚未接入”，`nextStep` 取默认工作流首步。
+这只是当前可观察记录下的“最近进展”推断（不额外写入会话日志，不改阶段状态）；若一个阶段没有 worker 记录（例如总指挥兼任实现或自我审查），会继续显示规划阶段与下一步。客户端在弹窗底部明确标注“按工作流与最近记录推断 · 3 秒刷新”。客户端在弹窗打开时立即刷新，打开期间每 3 秒刷新；`step` 为空且 `known=false` 时显示“当前会话尚未接入”，`nextStep` 取默认工作流首步。
 
-客户端在 `conversation.input.left` 注册 `chllm-sota-pulse`（order 20），小窗展开所需的样式随组件自身挂载（`pulseCss`）；「打开工作流选择」通过 `layout.selectPanel('chllm-sota')` 切到主页面，并用 `requestedView` 让 Page 在挂载时选中「工作流选择」。
+客户端在 `conversation.input.left` 注册 `chllm-sota-pulse`（order 20），小窗展开所需的样式随组件自身挂载（`pulseCss`）；「打开工作流选择」通过 `layout.selectPanel('chllm-sota')` 切到主页面，并用 `requestedView` 让 Page 在挂载时选中「工作流选择」。`conversation.input.left` 位于权限/计划控件的 `.modes` 之后，因此实际顺序是「权限 → 计划（若常显）→ 多模态协作小窗」；没有更靠近权限控件的独立 slot。
 
 ## 电脑上的配置
 
