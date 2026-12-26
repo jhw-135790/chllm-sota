@@ -538,7 +538,7 @@ window.__ModuleLoader__.load({
       "pulse.next": "下一步",
       "pulse.noNext": "已是最后一步，完成验收与交付。",
       "pulse.doneBody": "本次协作已完成验收交付。",
-      "pulse.openWorkflow": "打开工作流选择",
+      "pulse.openWorkflow": "打开完整工作流页",
       "pulse.owner": "负责",
       "pulse.retry": "重试",
       "pulse.running": "进行中",
@@ -551,6 +551,25 @@ window.__ModuleLoader__.load({
       "pulse.waiting": "等待中",
       "pulse.waitingStart": "等待开始",
       "pulse.workflow": "当前工作流",
+      "pulse.disabled": "未开启",
+      "pulse.collaborationTitle": "协作",
+      "pulse.collaborationOnHint": "本会话正按当前工作流协作；关闭后按普通对话处理。",
+      "pulse.collaborationOffHint": "本会话按普通对话处理；开启后按当前工作流协作。",
+      "pulse.collaborationAria": "切换当前会话的多模态协作",
+      "pulse.enabledNotice": "协作已开启，下一步起按当前工作流协作。",
+      "pulse.disabledNotice": "协作已关闭，当前会话将按普通对话继续（已在进行的工作不会中断）。",
+      "pulse.workflowPickerLabel": "切换工作流",
+      "pulse.workflowPickerAria": "为当前会话选择工作流",
+      "pulse.workflowSwitchHint": "选择后立即切换当前会话，并作为新会话默认。",
+      "pulse.workflowSwitched": "已切换到「{name}」，下一步生效。",
+      "pulse.workflowSelectedOff": "已选择「{name}」；开启协作后生效。",
+      "pulse.workflowNotReady": "未就绪",
+      "pulse.workflowBuiltin": "内置工作流",
+      "pulse.workflowCustom": "我的自定义",
+      "pulse.toggleFailed": "切换协作开关失败：{error}",
+      "pulse.workflowFailed": "切换工作流失败：{error}",
+      "pulse.offTitle": "协作已关闭",
+      "pulse.offBody": "当前会话不会注入协作提示词，也不会启用协作工具；你可以继续普通对话，或随时重新开启协作。",
       "author.kicker": "作者的话",
       "author.p1": "本插件是一次多模型协作的实践，灵感源于 DeepSeek 的 Super Agent 架构：以 Pro 大模型统筹收发任务，交由 Flash Agent 执行落地，从而提升长线规划能力。",
       "author.p2": "制作它的动因有二：一是国外闭源模型的飞速狂飙，二是国内开源模型的停滞不前。由此生出一种深切的焦虑——人的自我价值正被 AI 冲击，而人类最高的算力却被少数资本家垄断。",
@@ -575,7 +594,7 @@ window.__ModuleLoader__.load({
       "pulse.next": "Next up",
       "pulse.noNext": "Final step — wrap up and deliver.",
       "pulse.doneBody": "This collaboration has completed delivery.",
-      "pulse.openWorkflow": "Open Workflow studio",
+      "pulse.openWorkflow": "Open full Workflow studio",
       "pulse.owner": "Owner",
       "pulse.retry": "Retry",
       "pulse.running": "In progress",
@@ -588,6 +607,25 @@ window.__ModuleLoader__.load({
       "pulse.waiting": "Waiting",
       "pulse.waitingStart": "Waiting to start",
       "pulse.workflow": "Active workflow",
+      "pulse.disabled": "Off",
+      "pulse.collaborationTitle": "Collaboration",
+      "pulse.collaborationOnHint": "This session uses the selected workflow. Turn it off to chat normally.",
+      "pulse.collaborationOffHint": "This session is a normal chat. Turn it on to use the workflow.",
+      "pulse.collaborationAria": "Toggle multimodal collaboration for this session",
+      "pulse.enabledNotice": "Collaboration is on. The workflow applies from the next step.",
+      "pulse.disabledNotice": "Collaboration is off. This session continues as a normal chat; work already in flight is not interrupted.",
+      "pulse.workflowPickerLabel": "Switch workflow",
+      "pulse.workflowPickerAria": "Choose a workflow for this session",
+      "pulse.workflowSwitchHint": "Switches this session now and becomes the default for new chats.",
+      "pulse.workflowSwitched": "Switched to “{name}”. It applies from the next step.",
+      "pulse.workflowSelectedOff": "Selected “{name}”. It takes effect when collaboration is turned on.",
+      "pulse.workflowNotReady": "Not ready",
+      "pulse.workflowBuiltin": "Built-in workflows",
+      "pulse.workflowCustom": "My workflows",
+      "pulse.toggleFailed": "Could not toggle collaboration: {error}",
+      "pulse.workflowFailed": "Could not switch workflow: {error}",
+      "pulse.offTitle": "Collaboration is off",
+      "pulse.offBody": "This session gets no collaboration prompt or tools. Keep chatting normally, or turn collaboration back on at any time.",
       "author.kicker": "A note from the author",
       "author.p1": "This plugin is an experiment in multi-model collaboration, inspired by DeepSeek's Super Agent architecture: a Pro model coordinates and dispatches work, while Flash Agents carry it out — extending long-horizon planning capacity.",
       "author.p2": "It exists for two reasons: the rapid rise of closed-source models abroad, and the stagnation of open-source models at home. From this grows a deep unease — human self-worth is being shaken by AI, while the highest concentrations of compute are monopolized by a few capitalists.",
@@ -5270,6 +5308,16 @@ window.__ModuleLoader__.load({
         box-shadow: 0 0 0 3px color-mix(in srgb, var(--chllm-pulse-accent) 13%, transparent);
       }
 
+      .chllm-pulse-trigger.is-off {
+        --chllm-pulse-accent: #64748b;
+      }
+
+      .chllm-pulse-trigger.is-off .chllm-pulse-state,
+      .chllm-pulse-head-state.is-off {
+        color: var(--dsw-alias-label-secondary, #6b7280);
+        background: color-mix(in srgb, var(--dsw-alias-label-secondary, #6b7280) 10%, transparent);
+      }
+
       .chllm-pulse-trigger:focus-visible {
         box-shadow: 0 0 0 2px var(--dsw-alias-bg-base, #fff), 0 0 0 4px var(--chllm-pulse-accent);
       }
@@ -5940,6 +5988,216 @@ window.__ModuleLoader__.load({
 
       .chllm-pulse-retry:hover {
         background: var(--dsw-alias-interactive-bg-hover, rgba(128, 128, 128, 0.12));
+      }
+
+      .chllm-pulse-controls {
+        display: flex;
+        flex: none;
+        flex-direction: column;
+        gap: 8px;
+        min-width: 0;
+      }
+
+      .chllm-pulse-collab {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 10px;
+        min-width: 0;
+        padding: 9px 10px;
+        background: color-mix(in srgb, var(--dsw-alias-label-secondary, #6b7280) 4%, var(--dsw-alias-bg-layer-2, #fff));
+        border: 1px solid var(--dsw-alias-border-l1, #e2e4ee);
+        border-radius: 12px;
+      }
+
+      .chllm-pulse-collab-copy {
+        display: flex;
+        flex: 1 1 auto;
+        flex-direction: column;
+        gap: 1px;
+        min-width: 0;
+      }
+
+      .chllm-pulse-control-title {
+        color: var(--dsw-alias-label-primary, #202430);
+        font-size: 11.5px;
+        font-weight: 700;
+        line-height: 1.4;
+      }
+
+      .chllm-pulse-control-hint {
+        color: var(--dsw-alias-label-secondary, #6b7280);
+        font-size: 10px;
+        line-height: 1.45;
+      }
+
+      .chllm-pulse-switch {
+        display: inline-flex;
+        flex: none;
+        align-items: center;
+        gap: 6px;
+        height: 28px;
+        padding: 0 8px 0 4px;
+        color: var(--dsw-alias-label-secondary, #6b7280);
+        font: inherit;
+        font-size: 10.5px;
+        font-weight: 600;
+        line-height: 1;
+        white-space: nowrap;
+        cursor: pointer;
+        background: transparent;
+        border: 1px solid var(--dsw-alias-border-l1, #e2e4ee);
+        border-radius: 999px;
+        outline: none;
+        transition: background 0.16s ease, border-color 0.16s ease, color 0.16s ease;
+      }
+
+      .chllm-pulse-switch.is-on {
+        color: var(--dsw-alias-label-primary, #202430);
+        background: color-mix(in srgb, #6366f1 7%, var(--dsw-alias-bg-layer-2, #fff));
+        border-color: color-mix(in srgb, #6366f1 35%, var(--dsw-alias-border-l1, #e2e4ee));
+      }
+
+      .chllm-pulse-switch:hover {
+        border-color: color-mix(in srgb, #6366f1 46%, var(--dsw-alias-border-l1, #e2e4ee));
+      }
+
+      .chllm-pulse-switch:focus-visible,
+      .chllm-pulse-select:focus-visible {
+        outline: 2px solid #6366f1;
+        outline-offset: 2px;
+      }
+
+      .chllm-pulse-switch[aria-disabled="true"],
+      .chllm-pulse-select[aria-disabled="true"] {
+        cursor: wait;
+        opacity: 0.62;
+      }
+
+      .chllm-pulse-switch-track {
+        position: relative;
+        flex: none;
+        width: 30px;
+        height: 18px;
+        background: color-mix(in srgb, var(--dsw-alias-label-secondary, #6b7280) 24%, transparent);
+        border-radius: 999px;
+        transition: background 0.16s ease;
+      }
+
+      .chllm-pulse-switch.is-on .chllm-pulse-switch-track {
+        background: #6366f1;
+      }
+
+      .chllm-pulse-switch-thumb {
+        position: absolute;
+        top: 2px;
+        left: 2px;
+        width: 14px;
+        height: 14px;
+        background: #fff;
+        border-radius: 50%;
+        box-shadow: 0 1px 3px rgba(18, 23, 46, 0.28);
+        transition: transform 0.16s ease;
+      }
+
+      .chllm-pulse-switch.is-on .chllm-pulse-switch-thumb {
+        transform: translateX(12px);
+      }
+
+      .chllm-pulse-picker {
+        display: flex;
+        flex-direction: column;
+        gap: 4px;
+        min-width: 0;
+      }
+
+      .chllm-pulse-picker-head {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: baseline;
+        justify-content: space-between;
+        gap: 1px 8px;
+      }
+
+      .chllm-pulse-picker-hint {
+        color: var(--dsw-alias-label-secondary, #6b7280);
+        font-size: 9.5px;
+        line-height: 1.4;
+      }
+
+      .chllm-pulse-select {
+        width: 100%;
+        height: 32px;
+        padding: 0 8px;
+        color: var(--dsw-alias-label-primary, #202430);
+        font: inherit;
+        font-size: 11.5px;
+        font-weight: 600;
+        line-height: 1.4;
+        cursor: pointer;
+        background: var(--dsw-alias-bg-layer-2, #fff);
+        border: 1px solid var(--dsw-alias-border-l1, #e2e4ee);
+        border-radius: 9px;
+        outline: none;
+      }
+
+      .chllm-pulse-select:hover {
+        border-color: color-mix(in srgb, #6366f1 42%, var(--dsw-alias-border-l1, #e2e4ee));
+      }
+
+      .chllm-pulse-notice {
+        display: flex;
+        align-items: flex-start;
+        gap: 5px;
+        padding: 6px 8px;
+        overflow-wrap: anywhere;
+        font-size: 10.5px;
+        line-height: 1.45;
+        border: 1px solid var(--dsw-alias-border-l1, #e2e4ee);
+        border-radius: 9px;
+      }
+
+      .chllm-pulse-notice.is-ok {
+        color: var(--dsw-alias-state-success-primary, #15803d);
+        background: color-mix(in srgb, var(--dsw-alias-state-success-primary, #16a34a) 8%, transparent);
+        border-color: color-mix(in srgb, var(--dsw-alias-state-success-primary, #16a34a) 25%, var(--dsw-alias-border-l1, #e2e4ee));
+      }
+
+      .chllm-pulse-notice.is-error {
+        color: var(--dsw-alias-state-error-primary, #b91c1c);
+        background: color-mix(in srgb, var(--dsw-alias-state-error-primary, #dc2626) 8%, transparent);
+        border-color: color-mix(in srgb, var(--dsw-alias-state-error-primary, #dc2626) 25%, var(--dsw-alias-border-l1, #e2e4ee));
+      }
+
+      .chllm-pulse-off {
+        display: flex;
+        flex: none;
+        align-items: flex-start;
+        gap: 8px;
+        padding: 11px 12px;
+        background: color-mix(in srgb, var(--dsw-alias-label-secondary, #6b7280) 4%, var(--dsw-alias-bg-layer-2, #fff));
+        border: 1px dashed var(--dsw-alias-border-l1, #e2e4ee);
+        border-radius: 12px;
+      }
+
+      .chllm-pulse-off-icon {
+        flex: none;
+        margin-top: 1px;
+        color: var(--dsw-alias-label-secondary, #6b7280);
+      }
+
+      .chllm-pulse-off-title {
+        color: var(--dsw-alias-label-primary, #202430);
+        font-size: 12.5px;
+        font-weight: 700;
+        line-height: 1.35;
+      }
+
+      .chllm-pulse-off-desc {
+        margin: 3px 0 0;
+        color: var(--dsw-alias-label-secondary, #6b7280);
+        font-size: 10.5px;
+        line-height: 1.55;
       }
 
       @keyframes chllm-pulse-spin {
@@ -8417,11 +8675,22 @@ window.__ModuleLoader__.load({
       const [status, setStatus] = React.useState(null);
       const [loading, setLoading] = React.useState(false);
       const [error, setError] = React.useState(null);
+      const [actionBusy, setActionBusy] = React.useState(null);
+      const [notice, setNotice] = React.useState(null);
       const [coords, setCoords] = React.useState(null);
       const triggerRef = React.useRef(null);
       const panelRef = React.useRef(null);
       const mountedRef = React.useRef(true);
       const requestSeqRef = React.useRef(0);
+      const actionBusyRef = React.useRef(null);
+      const sessionRef = React.useRef(sessionId);
+      const sessionEpochRef = React.useRef(0);
+      if (sessionRef.current !== sessionId) {
+        // Track the latest Session and invalidate responses from an earlier
+        // Session even if the user switches back to the same id later.
+        sessionRef.current = sessionId;
+        sessionEpochRef.current += 1;
+      }
       const instanceId = React.useId ? String(React.useId()).replace(/[^A-Za-z0-9_-]/g, "") : "main";
       const titleId = "chllm-pulse-title-" + instanceId;
       const panelId = "chllm-pulse-panel-" + instanceId;
@@ -8437,7 +8706,12 @@ window.__ModuleLoader__.load({
 
       const loadStatus = React.useCallback(async () => {
         if (!sessionId) return;
+        const requestedSession = sessionId;
         const requestId = ++requestSeqRef.current;
+        const isCurrent = () =>
+          mountedRef.current
+          && sessionRef.current === requestedSession
+          && requestId === requestSeqRef.current;
         setLoading(true);
         try {
           const response = await fetch(
@@ -8449,14 +8723,14 @@ window.__ModuleLoader__.load({
           if (!response.ok || !payload || payload.ok !== true) {
             throw new Error(payload && payload.message ? payload.message : "HTTP " + response.status);
           }
-          if (!mountedRef.current || requestId !== requestSeqRef.current) return;
+          if (!isCurrent()) return;
           setStatus(payload);
           setError(null);
         } catch (caught) {
-          if (!mountedRef.current || requestId !== requestSeqRef.current) return;
+          if (!isCurrent()) return;
           setError(caught && caught.message ? caught.message : tx("pulse.loadError"));
         } finally {
-          if (mountedRef.current && requestId === requestSeqRef.current) setLoading(false);
+          if (isCurrent()) setLoading(false);
         }
       }, [sessionId]);
 
@@ -8464,6 +8738,9 @@ window.__ModuleLoader__.load({
         setStatus(null);
         setError(null);
         setLoading(false);
+        actionBusyRef.current = null;
+        setActionBusy(null);
+        setNotice(null);
         setOpen(false);
         setCoords(null);
         if (!sessionId) return;
@@ -8475,6 +8752,7 @@ window.__ModuleLoader__.load({
         void loadStatus();
         const timer = setInterval(() => {
           if (typeof document !== "undefined" && document.hidden) return;
+          if (actionBusyRef.current) return;
           void loadStatus();
         }, 3000);
         return () => clearInterval(timer);
@@ -8555,6 +8833,7 @@ window.__ModuleLoader__.load({
 
       function closePopover(focusTrigger) {
         setOpen(false);
+        setNotice(null);
         if (focusTrigger && triggerRef.current && typeof triggerRef.current.focus === "function") {
           triggerRef.current.focus({ preventScroll: true });
         }
@@ -8566,6 +8845,7 @@ window.__ModuleLoader__.load({
           return;
         }
         setCoords(null);
+        setNotice(null);
         setOpen(true);
       }
 
@@ -8658,6 +8938,9 @@ window.__ModuleLoader__.load({
       );
       const leadWorking = Boolean(status && status.running && !stepRunning);
       const allDone = Boolean(status && status.completed === true);
+      const collaborationEnabled = !status || status.collaborationEnabled !== false;
+      const workflows = status && Array.isArray(status.workflows) ? status.workflows : [];
+      const currentWorkflowId = workflow && workflow.id ? workflow.id : "";
 
       function renderTrack() {
         if (!steps.length) return null;
@@ -8838,6 +9121,235 @@ window.__ModuleLoader__.load({
         }
       }
 
+      async function postWorkflowAction(payload) {
+        const response = await fetch(WORKFLOWS_URL, {
+          method: "POST",
+          credentials: "same-origin",
+          cache: "no-store",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify(payload)
+        });
+        let result = null;
+        try { result = await response.json(); } catch (_error) { result = null; }
+        if (!response.ok || !result || result.ok !== true) {
+          throw new Error(result && result.message ? result.message : "HTTP " + response.status);
+        }
+        return result;
+      }
+
+      async function toggleCollaboration() {
+        if (!status || actionBusyRef.current) return;
+        const actionSession = sessionId;
+        const actionEpoch = sessionEpochRef.current;
+        const stillCurrent = () =>
+          mountedRef.current && sessionEpochRef.current === actionEpoch;
+        const next = !collaborationEnabled;
+        requestSeqRef.current += 1;
+        actionBusyRef.current = "toggle";
+        setActionBusy("toggle");
+        setNotice(null);
+        try {
+          const result = await postWorkflowAction({
+            action: "set-collaboration",
+            sessionId: actionSession,
+            enabled: next
+          });
+          if (!stillCurrent()) return;
+          // Ignore any poll that started while the mutation was in flight; its
+          // response may describe the pre-mutation state.
+          requestSeqRef.current += 1;
+          if (result.session) setStatus(result.session);
+          else await loadStatus();
+          if (!stillCurrent()) return;
+          setError(null);
+          setNotice({
+            kind: "ok",
+            text: tx(next ? "pulse.enabledNotice" : "pulse.disabledNotice")
+          });
+        } catch (caught) {
+          if (!stillCurrent()) return;
+          setNotice({
+            kind: "error",
+            text: wfFormat(tx("pulse.toggleFailed"), {
+              error: caught && caught.message ? caught.message : "unknown"
+            })
+          });
+          void loadStatus();
+        } finally {
+          if (stillCurrent()) {
+            actionBusyRef.current = null;
+            setLoading(false);
+            setActionBusy(null);
+          }
+        }
+      }
+
+      async function changeWorkflow(event) {
+        const nextId = event && event.target ? event.target.value : "";
+        if (!status || actionBusyRef.current || !nextId || nextId === currentWorkflowId) return;
+        const actionSession = sessionId;
+        const actionEpoch = sessionEpochRef.current;
+        const stillCurrent = () =>
+          mountedRef.current && sessionEpochRef.current === actionEpoch;
+        requestSeqRef.current += 1;
+        actionBusyRef.current = "workflow";
+        setActionBusy("workflow");
+        setNotice(null);
+        try {
+          const result = await postWorkflowAction({
+            action: "select-workflow",
+            sessionId: actionSession,
+            workflowId: nextId
+          });
+          if (!stillCurrent()) return;
+          requestSeqRef.current += 1;
+          const nextStatus = result.session || null;
+          if (nextStatus) setStatus(nextStatus);
+          else await loadStatus();
+          if (!stillCurrent()) return;
+          setError(null);
+          const enabled = nextStatus ? nextStatus.collaborationEnabled !== false : collaborationEnabled;
+          const selected =
+            (Array.isArray(result.workflows) ? result.workflows.find((entry) => entry.id === nextId) : null)
+            || (nextStatus && nextStatus.workflow && nextStatus.workflow.id === nextId ? nextStatus.workflow : null)
+            || (Array.isArray(nextStatus && nextStatus.workflows) ? nextStatus.workflows.find((entry) => entry.id === nextId) : null);
+          const name = selected ? wfDisplayName(selected, english) : nextId;
+          setNotice({
+            kind: "ok",
+            text: wfFormat(tx(enabled ? "pulse.workflowSwitched" : "pulse.workflowSelectedOff"), { name })
+          });
+        } catch (caught) {
+          if (!stillCurrent()) return;
+          setNotice({
+            kind: "error",
+            text: wfFormat(tx("pulse.workflowFailed"), {
+              error: caught && caught.message ? caught.message : "unknown"
+            })
+          });
+          void loadStatus();
+        } finally {
+          if (stillCurrent()) {
+            actionBusyRef.current = null;
+            setLoading(false);
+            setActionBusy(null);
+          }
+        }
+      }
+
+      function renderControls() {
+        if (!status) return null;
+        const options = [...workflows];
+        if (workflow && workflow.id && !options.some((entry) => entry.id === workflow.id)) {
+          options.push({
+            id: workflow.id,
+            name: workflow.name,
+            nameEn: workflow.nameEn,
+            builtin: workflow.builtin === true,
+            readiness: workflow.readiness || null
+          });
+        }
+        const builtin = options.filter((entry) => entry.builtin);
+        const custom = options.filter((entry) => !entry.builtin);
+        function optionNode(entry) {
+          const ready = !entry.readiness || entry.readiness.ready !== false;
+          return h(
+            "option",
+            { key: entry.id, value: entry.id },
+            wfDisplayName(entry, english) + (ready ? "" : " · " + tx("pulse.workflowNotReady"))
+          );
+        }
+        const groups = [];
+        if (builtin.length) {
+          groups.push(h("optgroup", { key: "builtin", label: tx("pulse.workflowBuiltin") }, builtin.map(optionNode)));
+        }
+        if (custom.length) {
+          groups.push(h("optgroup", { key: "custom", label: tx("pulse.workflowCustom") }, custom.map(optionNode)));
+        }
+        return h(
+          "section",
+          { className: "chllm-pulse-controls", "aria-label": tx("pulse.label") },
+          h(
+            "div",
+            { className: "chllm-pulse-collab" },
+            h(
+              "div",
+              { className: "chllm-pulse-collab-copy" },
+              h("span", { className: "chllm-pulse-control-title" }, tx("pulse.collaborationTitle")),
+              h(
+                "span",
+                { className: "chllm-pulse-control-hint" },
+                tx(collaborationEnabled ? "pulse.collaborationOnHint" : "pulse.collaborationOffHint")
+              )
+            ),
+            h(
+              "button",
+              {
+                type: "button",
+                role: "switch",
+                className: "chllm-pulse-switch" + (collaborationEnabled ? " is-on" : ""),
+                "aria-checked": collaborationEnabled ? "true" : "false",
+                "aria-label": tx("pulse.collaborationAria"),
+                "data-pulse-switch": collaborationEnabled ? "on" : "off",
+                "aria-disabled": actionBusy !== null ? "true" : undefined,
+                onClick: toggleCollaboration
+              },
+              h(
+                "span",
+                { className: "chllm-pulse-switch-track", "aria-hidden": true },
+                h("span", { className: "chllm-pulse-switch-thumb" })
+              ),
+              h("span", { "aria-hidden": true }, tx(collaborationEnabled ? "pulse.enabled" : "pulse.disabled"))
+            )
+          ),
+          h(
+            "label",
+            { className: "chllm-pulse-picker" },
+            h(
+              "span",
+              { className: "chllm-pulse-picker-head" },
+              h("span", { className: "chllm-pulse-control-title" }, tx("pulse.workflowPickerLabel")),
+              h("span", { className: "chllm-pulse-picker-hint" }, tx("pulse.workflowSwitchHint"))
+            ),
+            h(
+              "select",
+              {
+                className: "chllm-pulse-select",
+                "data-pulse-workflow": "select",
+                value: currentWorkflowId,
+                "aria-label": tx("pulse.workflowPickerAria"),
+                "aria-disabled": actionBusy !== null || options.length === 0 ? "true" : undefined,
+                onChange: changeWorkflow
+              },
+              groups
+            )
+          ),
+          notice
+            ? h(
+                "div",
+                {
+                  className: "chllm-pulse-notice " + (notice.kind === "error" ? "is-error" : "is-ok"),
+                  role: notice.kind === "error" ? "alert" : "status"
+                },
+                notice.text
+              )
+            : null
+        );
+      }
+
+      function renderOffBody() {
+        return h(
+          "div",
+          { className: "chllm-pulse-off", "data-pulse-off": "true" },
+          h("span", { className: "chllm-pulse-off-icon", "aria-hidden": true }, h(Icon, { d: ICONS.info, size: 15 })),
+          h(
+            "div",
+            null,
+            h("div", { className: "chllm-pulse-off-title" }, tx("pulse.offTitle")),
+            h("p", { className: "chllm-pulse-off-desc" }, tx("pulse.offBody"))
+          )
+        );
+      }
+
       function renderPanelBody() {
         if (!status && loading) {
           return h(
@@ -8913,9 +9425,13 @@ window.__ModuleLoader__.load({
               ),
               h(
                 "span",
-                { className: "chllm-pulse-head-state" + (status && status.running ? " is-live" : "") },
+                {
+                  className:
+                    "chllm-pulse-head-state"
+                    + (!collaborationEnabled ? " is-off" : status && status.running ? " is-live" : "")
+                },
                 h("span", { className: "chllm-pulse-dot", "aria-hidden": true }),
-                tx("pulse.enabled")
+                tx(collaborationEnabled ? "pulse.enabled" : "pulse.disabled")
               ),
               h(
                 "button",
@@ -8928,7 +9444,12 @@ window.__ModuleLoader__.load({
                 h(Icon, { d: ICONS.close, size: 14 })
               )
             ),
-            h("div", { className: "chllm-pulse-body" }, renderPanelBody()),
+            h(
+              "div",
+              { className: "chllm-pulse-body" },
+              status ? renderControls() : null,
+              status && !collaborationEnabled ? renderOffBody() : renderPanelBody()
+            ),
             h(
               "footer",
               { className: "chllm-pulse-foot" },
@@ -8971,11 +9492,18 @@ window.__ModuleLoader__.load({
           {
             ref: triggerRef,
             type: "button",
-            className: "chllm-pulse-trigger" + (open ? " is-open" : "") + (status && status.running ? " is-busy" : ""),
+            className:
+              "chllm-pulse-trigger"
+              + (open ? " is-open" : "")
+              + (collaborationEnabled ? "" : " is-off")
+              + (collaborationEnabled && status && status.running ? " is-busy" : ""),
             "aria-haspopup": "dialog",
             "aria-expanded": open ? "true" : "false",
             "aria-controls": panelId,
-            "aria-label": wfFormat(tx("pulse.triggerAria"), { label: tx("pulse.label"), enabled: tx("pulse.enabled") }),
+            "aria-label": wfFormat(tx("pulse.triggerAria"), {
+              label: tx("pulse.label"),
+              enabled: tx(collaborationEnabled ? "pulse.enabled" : "pulse.disabled")
+            }),
             title: tx("pulse.hint"),
             onClick: togglePopover
           },
@@ -8985,7 +9513,7 @@ window.__ModuleLoader__.load({
             "span",
             { className: "chllm-pulse-state", "aria-hidden": true },
             h("span", { className: "chllm-pulse-dot" }),
-            tx("pulse.enabled")
+            tx(collaborationEnabled ? "pulse.enabled" : "pulse.disabled")
           ),
           h(
             "span",

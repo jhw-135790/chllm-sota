@@ -1,12 +1,14 @@
 # 多模型协作插件：后端技术路线与使用说明
 
-实现状态：**已实现（0.6.1）**。完整 DSH 插件位于 [frontend](../frontend/README.md)，Host 后端在 [frontend/index.js](../frontend/index.js)，前端页面在 [frontend/client.js](../frontend/client.js)。
+实现状态：**已实现（0.7.0）**。完整 DSH 插件位于 [frontend](../frontend/README.md)，Host 后端在 [frontend/index.js](../frontend/index.js)，前端页面在 [frontend/client.js](../frontend/client.js)。
 
 > 0.5.1：`test/activity-ledger` 的「协作记录」已合入 main；同时修复模型别名匹配误判与 CLI 发现范围过窄，并让初始化接口返回分层诊断。
 >
 > 0.6.0：协作记录支持单条删除与清空历史（运行中保护、JSONL 原子重写、汇总重算）；输入框多模态协作图标改为单色线性节点图标；初始化弹窗支持插件托管一键安装 Kimi Code CLI / MiniMax Code CLI，链接入查找路径且不改系统 PATH。
 >
 > 0.6.1：修复 Kimi reviewer 的受管模型别名（`kimi-code/k3.2-flash`）；CLI 就绪判定加入“已安装但未登录 / 未配置模型”诊断；Kimi reviewer 的 `reasoningEffort` 通过 `KIMI_MODEL_THINKING_EFFORT` 透传；新增按角色调思考强度的工作流 API 与 UI，覆盖持久化到 `effortOverrides`。
+>
+> 0.7.0：修复 CLI 超时与残留——默认 CLI 时限提高到 60 分钟，MiniMax 提前 30 秒通过 `--timeout` 自行中止、收尾并返回结构化 timeout；硬截止 / 取消 / 插件停用优先在 Windows 上向隔离的控制台发送 Ctrl+C 让 mcode 收尾，10 秒后才回退进程树回收，并清理本次新增的失效 Runtime owner 租约；`cli_call` 记录 `workerPid` / `timeoutMs` / `finishReason:"timeout"`；新增会话级协作开关、快捷工作流选择、用户模型基线持久化与失败回滚；支持插件开启时当前会话仍按普通对话运行。
 
 ## 默认工作流：标准协作
 
@@ -70,20 +72,22 @@
   - `preview`：`{ action: "preview", workflow }` 只校验并返回 `readiness` 与 `prompts`（`requirements` / `manager` 两份原始系统提示词），不保存。
   - `set-effort`（0.6.1）：`{ action: "set-effort", roleId, effort }` 调整单个角色的思考强度；`effort` 必须在该角色允许档位内（commander / reviewer：`low` `high` `max`；executor：`low` `medium` `high` `max`；designer / video：`low` `medium` `high` `xhigh` `max`）；传 `null` / `"default"` 或设回角色默认值会移除该项覆盖。未知角色 400 `invalid-role`，不支持的档位 400 `invalid-effort`。
   - `reset-effort`（0.6.1）：`{ action: "reset-effort" }` 清空全部强度覆盖，恢复配置默认档位。
+  - `set-collaboration`（0.7.0）：`{ action: "set-collaboration", sessionId, enabled }` 打开/关闭当前会话的协作。`enabled:false` 时写入会话快照 `collaboration:false`，卸载该会话的协作提示词与工具（`team_delegate` / `confirm_requirements`）并恢复用户模型；`enabled:true` 时按保存的 workflow / phase 续接（无快照则按默认工作流初始化），总指挥未就绪 409 `workflow-not-ready`，无法接入当前会话 409 `workflow-attach-failed`。成功返回完整工作流目录 + `collaborationEnabled`、`attached` 与最新 `session`。缺 sessionId 400 `missing-session-id`；`enabled` 非布尔 400 `invalid-enabled`；保存失败 500 `collaboration-save-failed`。
+  - `select-workflow`（0.7.0）：`{ action: "select-workflow", sessionId, workflowId }` 供输入框小窗快捷选择。把所选工作流设为新会话默认（`activeWorkflowId`），同时切换当前会话：尚未收到用户消息的会话按所选工作流从需求澄清 / 规划初始化；已开始会话直接进入新总指挥的规划阶段，不重走需求确认且不清空对话历史；原用户模型仍作为关闭协作时的恢复目标。协作已关闭时只更新会话选择与新会话默认，不接入，待开启后生效。成功返回完整工作流目录 + `session`；缺 sessionId 400 `missing-session-id`；缺 workflowId 400 `missing-workflow-id`；未知 404 `workflow-not-found`；总指挥未就绪 409 `workflow-not-ready`。
   - 错误统一为 `{ ok: false, error, message }`；未知动作 `400 unknown-action`，未知 id `404 workflow-not-found`，存储失败 `500 workflow-save-failed`。
 - `GET /plugins/chllm-sota/status` 额外返回 `workflow: { id, name, builtin }`；`roles.*` 在可用的 DSH 角色上带 `matchedBy` / `matchedSpecModel`，`cli.*` 带 `source`（见下文）。
 - `POST /plugins/chllm-sota/initialize` 的检测仍是只读（不读取 API Key），返回 `roles`、`guides`、`diagnostics.cliSearchDirs`（见下文）；自动安装由单独的 `POST /plugins/chllm-sota/cli/install` 显式触发。
 
-持久化文件默认位于 `$DSH_HOME/plugin-data/chllm-sota/workflows-<profile>.json`（未设置 `DSH_HOME` 时退回 `~/.dsh`；profile 来自 `DSH_PROFILE`，默认 `default`）。文件包含 `activeWorkflowId`、`customWorkflows`、每个会话的 `workflow` 快照、阶段（`requirements` / `manager`）、需求确认单摘要、`hasUserInput` 标记与 `effortOverrides`（仅保存与默认不同的档位）；采用临时文件 + 原子重命名的串行写入。它不包含聊天正文、命令输出或任何密钥。测试与嵌入式使用可通过 `apply(ctx, config, { workflowStore })` 注入存储；传 `workflowStore: false` 可仅使用内存状态。
+持久化文件默认位于 `$DSH_HOME/plugin-data/chllm-sota/workflows-<profile>.json`（未设置 `DSH_HOME` 时退回 `~/.dsh`；profile 来自 `DSH_PROFILE`，默认 `default`）。文件包含 `activeWorkflowId`、`customWorkflows`、每个会话的 `workflow` 快照、阶段（`requirements` / `manager`）、需求确认单摘要、`hasUserInput` 标记、关闭协作时的 `collaboration:false`、用户模型基线 `baseline`（只含 `provider` / `model` / `reasoningEffort`）与 `effortOverrides`（仅保存与默认不同的档位）；采用临时文件 + 原子重命名的串行写入。它不包含聊天正文、命令输出或任何密钥。测试与嵌入式使用可通过 `apply(ctx, config, { workflowStore })` 注入存储；传 `workflowStore: false` 可仅使用内存状态。
 
-会话归属规则：已开始（收到过用户消息）的会话保留启动时的工作流快照；尚未开始的空白会话会跟随当前默认工作流重新绑定。工作流选择页提示了这一点，新会话则总是使用当前默认工作流。
+会话归属规则：在工作流选择页执行 `apply` 时，已开始（收到过用户消息）的会话保留启动时的工作流快照；尚未开始的空白会话会跟随当前默认工作流重新绑定。输入框小窗的 `select-workflow` 是显式例外：它同时切换当前会话并设为新默认，已开始会话由新总指挥直接接管。被关闭协作的会话（`collaboration:false`）不会在 `agent/created` / 收到用户消息时自动接回，必须显式 `set-collaboration { enabled: true }`。
 
 ## 输入框协作进度（session-status）
 
 `GET /plugins/chllm-sota/session-status?sessionId=<id>` 是只读的小接口，不调用模型、不返回聊天内容或任务书原文。`sessionId` 必填（缺失返回 400 `missing-session-id`），其他方法返回 405。成功响应包含：
 
-- `sessionId`、`known`（有已保存或活动的会话快照）、`managed`（当前进程里仍有被接管的 Agent）、`phase`、`requirementsOutcome`、`hasUserInput`、`updatedAt`；
-- `workflow`（完整规范化定义）、`agents`（含 `family` / `name` / `available` 的 Agent 目录）与 `workflowStageKeys` 生成的 `steps`；
+- `sessionId`、`known`（有已保存或活动的会话快照）、`managed`（当前进程里仍有被接管的 Agent）、`collaborationEnabled`（当前会话是否参与协作；关闭后 `managed=false` 而 `known=true`）、`phase`、`requirementsOutcome`、`hasUserInput`、`updatedAt`；
+- `workflow`（当前会话的完整规范化定义）、`activeWorkflowId`（新会话默认）、`workflows`（小窗快捷选择用的轻量目录：`id` / `name` / `nameEn` / `tagline` / `taglineEn` / `builtin` / `readiness`）、`agents`（含 `family` / `name` / `available` 的 Agent 目录）与 `workflowStageKeys` 生成的 `steps`；
 - `step`（当前阶段；未接入会话为 `null`）、`nextStep`（下一个启用阶段；无下一步为 `null`）、`inferred`（`step` 是否由活动记录推断）、`completed`（总指挥在最后阶段收尾完成时为 `true`）；
 - `running`（本会话是否有任意 `running` 活动记录）与 `stepRunning`（是否真的有当前阶段的负责者在跑；总指挥在中间阶段处理收尾时 `running=true` 但 `stepRunning=false`，小窗显示“总指挥处理中”而不是把上一位 worker 标成“进行中”）；
 - `activity: { records, calls, delegations, running, totalTokens, durationMs }` 会话级摘要（`calls` = `model_call` + `cli_call`，不含 `delegation`，与全局汇总口径一致）。
@@ -138,11 +142,32 @@
 - **强度调节**：`handleWorkflowAction` 的 `set-effort` / `reset-effort` 更新 `state.effortOverrides`、修改 `state.definitions` 中的 `reasoningEffort` 并刷新 `state.roles`；CLI provider 持有同一份 spec 对象，因此新的 reviewer env / MiniMax `--effort` 会对下一次调用生效。已挂载且仍由插件持有模型选择的 DSH 会话会通过 `syncManagedRoutesToEffort()` 更新下一次请求；用户手动换过模型的会话不动。`efforts` 会随 `GET /workflows` 返回；初始 `hasOverrides=false`，无覆盖时默认总指挥 `max`、其余 `high`。
 - **兼容**：旧的 workflow 文件没有 `effortOverrides` 时按空对象读取；`detectCliAgents` / `resolveRoles` 的既有测试注入（缺少 ready 字段）按可用处理。
 
+## CLI 超时、进程回收与协作开关（0.7.0）
+
+### 超时与残留进程
+
+`TASK_REPORT.md` 记录的事故链路是：MiniMax CLI 跑到旧默认的 1800 秒硬截止，`runCliAgent` 直接用 `taskkill /pid <cmd> /t /f` 强杀；mcode 没有机会执行自己的收尾，Runtime 留下的后台 renderer 继续挂在已运行的 MiniMax 主进程下；同时插件停用只卸载提示词与 provider，不会收尾仍在跑的 CLI。修复如下：
+
+1. **给任务更合理的时限**：`CLI_DEFAULT_TIMEOUT_MS` 从 30 分钟改为 **60 分钟**；`config.roles.<id>.timeoutMs` 仍可覆盖。达到硬截止的 CLI 不再被当成“可以继续写入文件”的后台任务。
+2. **先让 MiniMax 自己收尾**：`buildCliInvocation(spec, task, { timeoutMs })` 对 MiniMax 追加 `--timeout <timeoutMs − 30s>`（默认 `3570s`；短于 31 秒的测试/极短上限不追加）。mcode 到达内置时限会中止 Run、返回 `status:"timeout"`（退出码 6）并执行 shutdown；`parseMinimaxJsonOutput` 对 timeout 结果标记 `timedOut:true`。`runCliAgent` 把它记为 `failed` / `finishReason:"timeout"`，保留 `usage` / `model`，诊断写明「MiniMax CLI 执行超时（上限 … 秒）；已按内置超时自行停止并退出」，不再笼统报“退出码 6”。
+3. **硬截止 / 取消 / 停用先礼后兵**：`timeoutMs` 的硬定时器仍在；若 CLI 仍未退出、用户中止或插件停用，优先让 mcode 走自己的取消收尾。Windows 下 `signalWindowsConsoleTree()` 运行 `frontend/scripts/console-signal.ps1`：只有目标控制台的进程列表全部属于该 CLI 进程树（不含宿主或无关进程）时才发送 `CTRL_C_EVENT`，随后等待最多 10 秒（`WINDOWS_GRACEFUL_STOP_GRACE_MS`），mcode 未退出或 helper 无法附着 / 控制台共享时再回退 `taskkill /pid <pid> /t /f`。POSIX 将 CLI 放入独立进程组，先 `SIGTERM`，5 秒后 `SIGKILL`。`dispose()` 会等待子进程 `close` 后再结束；插件 effect 的清理会遍历 `activeCliRuns` 逐一 `dispose()`。
+4. **记录 worker PID、租约清理与超时**：`cli_call.startRecord` 写入 `timeoutMs`，spawn 后补写 `workerPid`；超时/取消的记录带诊断。MiniMax 启动前 `snapshotMinimaxOwnerLeases(env)` 快照 `runtime-owner-leases/*.owner`，结束后 `cleanupMinimaxStaleOwnerLeases(before, env)` 只清理本次新增且 owner PID 已死亡的 `.owner` 文件（旧租约、活进程租约不动；显式 `MINIMAX_DATA_DIR` 时只检查该目录）。真实 0.9.2 验证：45 秒上限对应的 15 秒内置超时约 21.1 秒退出并保留 `finishReason:"timeout"`、`workerPid` 与 19,702 token 的 `usage`；12 秒硬超时由 Ctrl+C 取消、abort 与 dispose（各约 7 秒触发）也都能收尾——四条路径均无新增 owner 租约、无 mcode 残留，MiniMax renderer 数量未增加；后两条记录为 `cancelled`，`workerPid` 保留。
+5. **宿主崩溃后的启动回收**：Windows 下 `apply` 异步调用 `cleanupStaleCliWorkers(activity)`，只检查上次加载被标为 `interrupted` 且有 `workerPid` 的 `cli_call`。它通过 CIM 读取该 PID 的命令行与创建时间；只有命令行仍像对应 CLI（MiniMax 含 `mcode…exec`，Kimi 含 `kimi…--prompt/--stdin/stream-json`）且创建时间落在记录开始时间 −2 分钟 ~ +5 分钟内才 `taskkill /T /F`，成功后写入 `staleWorkerReaped:true` 并追加错误说明；已回收记录不会重复杀。命令行 / 时间不匹配（PID 被复用）或非 Windows 时不做处理，避免误杀。
+
+### 会话级协作开关与快捷工作流
+
+- 会话快照新增可选 `collaboration:false`（旧记录没有该字段按参与协作处理）。`ensureWorkflowSession` 看到它就直接返回，`agent/created` 与 `agent/inbox/inserted` 都不会把会话重新接回；`agent/inbox/inserted` 只更新 `hasUserInput`，以便关闭协作期间聊过天的会话在重新开启后进入总指挥阶段。
+- `set-collaboration false` 先持久化状态，再 `disposeManagedAgent(agent, true)` 恢复用户模型；`true` 先确认工作流总指挥可用，再按保存的 phase / 需求摘要调用 `ensureWorkflowSession`；没有快照的空白会话从需求阶段（若启用且就绪）或规划阶段开始。
+- `select-workflow` 仅在持久化/接入失败时回滚。开始过的会话切换工作流时，通过 `ensureWorkflowSession(agent, { baseline: previousBaseline })` 保留原用户模型作为恢复目标；随后 `rebindUnstartedSessions(sessionId)` 让其他空白会话跟随新默认，当前会话不重复重绑。
+- **用户模型基线持久化**：会话快照可带 `baseline`（只含 `provider` / `model` / `reasoningEffort` 的模型选择，不含密钥）；`normalizeWorkflowSessions` 用 `normalizeSessionRoute` 清洗旧数据，`ensureWorkflowSession` 在当前选择仍属于插件路由（`ownedSelections`）时优先使用保存的 baseline，因此“协作保持开启时重载 Host，再关闭协作”仍恢复用户原来的模型。`effectiveSessionBaseline(agent, entry, saved)` 会把“用户手动选的非插件模型”视为更新的基线：协作关闭后手动换成 V，或协作中手动换成 V 再切换工作流 / 关闭，都会以 V 作为新的恢复目标，不会被旧快照覆盖；旧快照没有 baseline 时才回退到当前模型 / DSH 默认。
+- **保存失败回滚**：`set-collaboration enabled:true` 的 `queuePersist()` 失败时，如果本次刚调用 `ensureWorkflowSession()` 接入了提示词 / 工具，会 `disposeManagedAgent(liveAgent, true)` 恢复模型，并把 `sessionStates` 回滚到先前快照、尽力重写旧状态后返回 500；客户端失败分支也会重新 `GET session-status` 对齐界面，避免出现“接口报错但仍显示已开启”。
+- 会话状态响应新增 `collaborationEnabled`、`activeWorkflowId` 与轻量 `workflows` 目录，供小窗开关与下拉框使用，不返回提示词、聊天正文或密钥。
+
 ## 电脑上的配置
 
 1. **DSH 模型**：在 **设置 → 模型** 配置 Kimi API（`kimi-coding / k3.1-pro`、`moonshotai-cn / kimi-k3.1-pro`、`moonshotai / kimi-k3.1-pro` 等别名均可自动匹配）和现有 DeepSeek（`deepseek-official / deepseek-flash` 等）。默认工作流需要 DeepSeek 做需求澄清/后端、Kimi K3.1 Pro 做规划管理。
 2. **安装并登录 CLI Agent**：推荐在初始化弹窗点「一键配齐 CLI」，让插件按上文安装到托管目录并接入查找路径（Windows，不改系统 PATH）。也可以按 [Kimi Code CLI 开始使用](https://www.kimi.ai/zh-hans/help/kimi-code/cli-getting-started) 与 [MiniMax Code CLI 快速开始](https://code.minimax.cn/docs/cli/quick-start)，或使用初始化弹窗中的 PowerShell 命令手动安装 **Kimi Code CLI**（`kimi`）与 **MiniMax Code CLI**（`mcode`）。仅安装桌面客户端不够；若 CLI 仍要求登录，按官方提示在终端完成登录，再点「重新检测」。
-3. **模型设置**：Kimi reviewer 默认使用 `--model kimi-code/k3.2-flash`（Kimi CLI 登录后的受管别名；旧手动配置可覆盖 `config.roles.reviewer.cliModel`）。MiniMax 默认使用 CLI 已登录的默认模型；可设 `config.roles.designer.cliModel` / `video.cliModel`。`cliPermission`、`cliPromptMode`、`reasoningEffort`、`timeoutMs` 也可覆盖；其中 reviewer 的 `reasoningEffort` 会写入 `KIMI_MODEL_THINKING_EFFORT`，designer/video 的会写成 `mcode --effort`。日常调档也可直接用工作流页的「模型思考强度」面板。
+3. **模型设置**：Kimi reviewer 默认使用 `--model kimi-code/k3.2-flash`（Kimi CLI 登录后的受管别名；旧手动配置可覆盖 `config.roles.reviewer.cliModel`）。MiniMax 默认使用 CLI 已登录的默认模型；可设 `config.roles.designer.cliModel` / `video.cliModel`。`cliPermission`、`cliPromptMode`、`reasoningEffort`、`timeoutMs` 也可覆盖（`timeoutMs` 默认 60 分钟；MiniMax 会提前 30 秒通过 `--timeout` 自行收尾）；其中 reviewer 的 `reasoningEffort` 会写入 `KIMI_MODEL_THINKING_EFFORT`，designer/video 的会写成 `mcode --effort`。日常调档也可直接用工作流页的「模型思考强度」面板。
 4. **图片与插件**：保留 `dsh-image-gen` 及其 DashScope/Qwen 凭据；在 DSH **Plugins** 页面启用/停用“多模型协作”。安装本地插件选择 `frontend/` 目录。
 
 ## 模型工作记录
@@ -155,7 +180,7 @@
 | --- | --- | --- |
 | `model_call` | DSH 每发起一次模型请求（总指挥的每个执行步骤、原生执行者的每次请求） | 从 `agent/assistant-stream` 的 start/usage/finish/end 帧采集模型、provider、状态、token 和开始到结束的实际时长；`attemptId`、`turn`、`step` 可用于排查。原生执行者的调用带 `delegationId`。 |
 | `delegation` | `team_delegate` 委派给 DSH 原生 executor 时 | `prompt` 是总指挥写的任务书原文；`durationMs` 是整次子会话从派发到完成的时长，`usage` 是关联 `model_call` 的 token 合计，供查看任务用，**不重复计入**按模型汇总。 |
-| `cli_call` | 调用 Kimi Code CLI 或 MiniMax Code CLI 时 | `prompt` 是总指挥写的任务书原文；`durationMs` 是整个 CLI 进程的实际工作用时；`usage` 是该次调用 token；`usageByModel` 保留 Kimi wire 日志按内部模型别名分组的明细，并按模型汇总时归到该角色的 `model`。失败、超时、取消、解析失败也有记录和诊断。 |
+| `cli_call` | 调用 Kimi Code CLI 或 MiniMax Code CLI 时 | `prompt` 是总指挥写的任务书原文；`durationMs` 是整个 CLI 进程的实际工作用时；`usage` 是该次调用 token；`usageByModel` 保留 Kimi wire 日志按内部模型别名分组的明细，并按模型汇总时归到该角色的 `model`。失败、超时、取消、解析失败也有记录和诊断；0.7.0 起带 `workerPid`、`timeoutMs`，超时记录 `finishReason:"timeout"`。 |
 
 `usage` 字段统一为 `{ inputTokens, outputTokens, cacheReadTokens, cacheWriteTokens, reasoningTokens, totalTokens }`。输入按 provider 口径分为未缓存、缓存读、缓存写；`reasoningTokens` 是输出中的细节计数，不重复加总；`totalTokens` 优先取 provider 返回值，否则为 `input + output + cacheRead + cacheWrite`。DSH 的 token 来自 `usage` 流帧；MiniMax 来自 `mcode exec` 的 JSON `usage`；Kimi Code CLI 退出后从其会话 `wire.jsonl` 的 `usage.record` 汇总（数据目录默认 `~/.kimi-code`，可用 `KIMI_CODE_HOME` 覆盖）。拿不到 token 时 `usage` 为 `null`，不会伪造数字。
 
@@ -188,10 +213,12 @@
 
 ## 验证
 
-`backend/test/plugin.test.mjs` 当前覆盖 41 项逻辑：默认工作流结构与 DeepSeek→Kimi 交接、`confirm_requirements` 的阶段与工具权限、需求确认单/阶段跨宿主重载、默认五 Agent 的 CLI/DSH 路由、跨槽位指派、自定义工作流保存与重载、空白会话重绑与已开始会话快照、`GET/POST /workflows` 预览/校验/回滚/删除/重置、状态与初始化接口（含 `roles`/`guides`/`cliSearchDirs` 与托管目录）、模型别名匹配（供应商前缀与显示名；无关模型不误配）、CLI 标准目录发现与登录 / 模型就绪判定、文件存储原子读写、禁用恢复，活动账本的 `model_call` / `delegation` / `cli_call` 记录、token/耗时汇总、`GET /records` 过滤、`GET /session-status` 的阶段推断和下一步，0.6.0 的 `DELETE /records` / 清空历史（运行中保护、JSONL 重写、重读、汇总重算）与 CLI 安装任务（进度、目标选择、就绪拒绝、强制重装、错误校验），以及 0.6.1 的思考强度 API（设值 / 校验 / 回退 / 持久化 / 重载 / 重置 / 已挂载会话同步 / reviewer `KIMI_MODEL_THINKING_EFFORT` 透传）。
+`backend/test/plugin.test.mjs` 当前覆盖 53 项逻辑：默认工作流结构与 DeepSeek→Kimi 交接、`confirm_requirements` 的阶段与工具权限、需求确认单/阶段跨宿主重载、默认五 Agent 的 CLI/DSH 路由、跨槽位指派、自定义工作流保存与重载、空白会话重绑与已开始会话快照、`GET/POST /workflows` 预览/校验/回滚/删除/重置、状态与初始化接口（含 `roles`/`guides`/`cliSearchDirs` 与托管目录）、模型别名匹配（供应商前缀与显示名；无关模型不误配）、CLI 标准目录发现与登录 / 模型就绪判定、文件存储原子读写、禁用恢复，活动账本的 `model_call` / `delegation` / `cli_call` 记录、token/耗时汇总、`GET /records` 过滤、`GET /session-status` 的阶段推断和下一步，0.6.0 的 `DELETE /records` / 清空历史（运行中保护、JSONL 重写、重读、汇总重算）与 CLI 安装任务（进度、目标选择、就绪拒绝、强制重装、错误校验），0.6.1 的思考强度 API（设值 / 校验 / 回退 / 持久化 / 重载 / 重置 / 已挂载会话同步 / reviewer `KIMI_MODEL_THINKING_EFFORT` 透传），以及 0.7.0 的 CLI 协作超时 / 硬超时回收 / worker PID / 插件停用清退 / owner 租约清理 / 崩溃遗留 worker 校验回收、会话级协作开关 / 持久化 / 重载 / 恢复用户模型 / 基线跨重载 / 手动换模型 / 保存失败回滚，和快捷工作流切换当前会话与空白会话默认。
 
 ```powershell
 node backend/test/plugin.test.mjs
 ```
+
+0.7.0 额外做了本机联调（不计入 53 项逻辑测试）：真实 `mcode` 0.9.2 用 45 秒上限（传 `--timeout 15s`）运行故意睡眠的任务，约 21.1 秒后按内置超时退出，ledger 为 `failed` / `finishReason:"timeout"`、带 `workerPid` 与 usage；12 秒硬超时由 Ctrl+C 取消、`AbortController.abort()` 与 `dispose()` 三条路径分别在约 16.6s / 13.1s / 13.2s 收尾，均无残留 mcode 进程、无新增 Runtime owner 租约，MiniMax renderer 仍只有实验前的 24720、22412；本地 Host + Edge 无头浏览器验证了小窗键盘开关与焦点保持、关闭态重载持久、关闭时预选工作流、重新开启、切换工作流及中英文暗色布局，控制台无异常。
 
 若未安装 `kimi` / `mcode`，工作流页面会把对应 Agent/角色标为未就绪，`team_delegate` 会返回明确的缺失命令原因；不会偷偷改用 DSH API 或其他模型。工作流选择页的“调度提示词”会实时展示后端真正生成的提示词。

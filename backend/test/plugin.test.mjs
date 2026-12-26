@@ -23,6 +23,8 @@ import {
   buildCommanderPrompt,
   buildManagerPrompt,
   buildRequirementsPrompt,
+  cleanupMinimaxStaleOwnerLeases,
+  cleanupStaleCliWorkers,
   cliProviderName,
   createFileWorkflowStore,
   detectCliAgents,
@@ -37,6 +39,7 @@ import {
   readKimiUsageByModel,
   resolveRoles,
   runCliAgent,
+  snapshotMinimaxOwnerLeases,
   workflowDelegateRoles,
   workflowReadiness,
 } from '../../frontend/index.js'
@@ -818,7 +821,7 @@ test('status endpoint reports DSH routes, CLI roles, local commands, and install
   assert.equal(statusCode, 200)
   assert.equal(body.ok, true)
   assert.equal(body.plugin, '@local/chllm-sota')
-  assert.equal(body.version, '0.6.1')
+  assert.equal(body.version, '0.7.0')
   assert.equal(body.roles.commander.model, 'kimi-k3.1-pro')
   assert.equal(body.roles.executor.model, 'deepseek-flash')
   assert.equal(body.roles.reviewer.transport, 'cli')
@@ -2003,3 +2006,578 @@ test('session status endpoint reports current, next and upcoming workflow steps'
   assert.equal(response.body.stepRunning, false)
   assert.equal(response.body.completed, true)
 })
+
+test('MiniMax runs stop themselves before the hard deadline and keep usage for timeout diagnostics', async () => {
+  const definitions = normalizeRoleDefinitions()
+  const withTimeout = buildCliInvocation(definitions.designer, '实现页面', { timeoutMs: 1_800_000 })
+  assert.equal(withTimeout.args.at(-2), '--timeout')
+  assert.equal(withTimeout.args.at(-1), '1770s')
+  const tooShort = buildCliInvocation(definitions.designer, '实现页面', { timeoutMs: 5_000 })
+  assert.equal(tooShort.args.includes('--timeout'), false)
+
+  let defaultArgs
+  const quickRun = runCliAgent({
+    roleId: 'designer',
+    spec: definitions.designer,
+    task: '实现页面',
+    cwd: 'D:\\work',
+    signal: new AbortController().signal,
+    executable: 'mcode.exe',
+    spawnCommand: (_executable, args) => {
+      defaultArgs = args
+      return createFakeChild({
+        stdout: JSON.stringify({ status: 'succeeded', output: '完成' }),
+      })
+    },
+  })
+  assert.equal((await quickRun.result).stopReason, 'completed')
+  assert.equal(defaultArgs.at(-2), '--timeout')
+  assert.equal(defaultArgs.at(-1), '3570s')
+
+  const parsed = parseMinimaxJsonOutput(JSON.stringify({
+    status: 'timeout',
+    error: { message: 'The run timed out. Increase --timeout or retry.' },
+    model: { modelId: 'MiniMax-M4' },
+    usage: { inputTokens: 120, outputTokens: 8, totalTokens: 128 },
+  }))
+  assert.equal(parsed.ok, false)
+  assert.equal(parsed.timedOut, true)
+  assert.equal(parsed.model, 'MiniMax-M4')
+  assert.equal(parsed.usage.totalTokens, 128)
+
+  const activity = new ActivityLog({ path: null })
+  let captured
+  const child = createFakeChild({
+    stdout: JSON.stringify({
+      status: 'timeout',
+      error: { message: 'The run timed out. Increase --timeout or retry.' },
+      model: { modelId: 'MiniMax-M4' },
+      usage: { inputTokens: 120, outputTokens: 8, totalTokens: 128 },
+    }),
+    stderr: 'mcode exec timeout: The run timed out.\n',
+    code: 6,
+  })
+  const run = runCliAgent({
+    roleId: 'designer',
+    spec: definitions.designer,
+    task: '实现页面',
+    cwd: 'D:\\work',
+    signal: new AbortController().signal,
+    executable: 'mcode.exe',
+    spawnCommand: (executable, args, options) => {
+      captured = { executable, args, options }
+      return child
+    },
+    env: { PATH: 'C:\\Tools' },
+    timeoutMs: 1_800_000,
+    ledger: activity,
+    parentSessionId: 'session-deadline',
+  })
+  const result = await run.result
+  assert.equal(result.stopReason, 'error')
+  assert.match(result.diagnostic, /MiniMax CLI 执行超时/)
+  assert.match(result.diagnostic, /内置超时/)
+  assert.match(result.diagnostic, /1800 秒/)
+  assert.equal(captured.args.at(-2), '--timeout')
+  assert.equal(captured.args.at(-1), '1770s')
+  assert.equal(captured.options.detached, false)
+  const record = activity.get('cli-' + run.id)
+  assert.equal(record.status, 'failed')
+  assert.equal(record.finishReason, 'timeout')
+  assert.equal(record.workerPid, null)
+  assert.equal(record.timeoutMs, 1_800_000)
+  assert.equal(record.usage.totalTokens, 128)
+})
+
+test('a hard CLI timeout reaps the worker and records a timeout; a successful worker records its PID', async () => {
+  const definitions = normalizeRoleDefinitions()
+  const activity = new ActivityLog({ path: null })
+  const hanging = new EventEmitter()
+  hanging.stdout = new PassThrough()
+  hanging.stderr = new PassThrough()
+  hanging.stdin = new PassThrough()
+  let killed = 0
+  hanging.kill = () => {
+    killed += 1
+    hanging.emit('close', null, 'SIGTERM')
+  }
+  const run = runCliAgent({
+    roleId: 'designer',
+    spec: definitions.designer,
+    task: '实现页面',
+    cwd: 'D:\\work',
+    signal: new AbortController().signal,
+    executable: 'mcode.exe',
+    spawnCommand: () => hanging,
+    timeoutMs: 30,
+    ledger: activity,
+  })
+  const result = await run.result
+  assert.equal(result.stopReason, 'error')
+  assert.match(result.diagnostic, /执行超时.*回收其进程树/)
+  assert.equal(killed, 1)
+  const record = activity.get('cli-' + run.id)
+  assert.equal(record.status, 'failed')
+  assert.equal(record.finishReason, 'timeout')
+
+  const pidChild = createFakeChild({
+    stdout: JSON.stringify({ status: 'succeeded', output: '页面完成', model: { modelId: 'MiniMax-M4' } }),
+  })
+  pidChild.pid = 43210
+  const successful = runCliAgent({
+    roleId: 'designer',
+    spec: definitions.designer,
+    task: '实现页面',
+    cwd: 'D:\\work',
+    signal: new AbortController().signal,
+    executable: 'mcode.cmd',
+    spawnCommand: () => pidChild,
+    timeoutMs: 5000,
+    ledger: activity,
+  })
+  assert.equal((await successful.result).stopReason, 'completed')
+  const successRecord = activity.get('cli-' + successful.id)
+  assert.equal(successRecord.workerPid, 43210)
+  assert.equal(successRecord.timeoutMs, 5000)
+})
+
+test('only new dead MiniMax owner leases are swept after a forced run', () => {
+  const root = mkdtempSync(join(tmpdir(), 'chllm-sota-lease-'))
+  try {
+    const env = { ...process.env, MINIMAX_DATA_DIR: root }
+    const leaseDir = join(root, 'v2', 'runtime-owner-leases')
+    mkdirSync(leaseDir, { recursive: true })
+    const writeLease = (name, pid) => writeFileSync(join(leaseDir, name), JSON.stringify({ schemaVersion: 1, pid }))
+    writeLease('preexisting-dead.owner', 999999)
+    writeLease('preexisting-live.owner', process.pid)
+    const before = snapshotMinimaxOwnerLeases(env)
+    assert.equal(before.size, 2)
+
+    writeLease('new-dead.owner', 999998)
+    writeLease('new-live.owner', process.pid)
+    const removed = cleanupMinimaxStaleOwnerLeases(before, env)
+    assert.deepEqual(removed, [join(leaseDir, 'new-dead.owner')])
+    assert.equal(existsSync(join(leaseDir, 'new-dead.owner')), false)
+    assert.equal(existsSync(join(leaseDir, 'new-live.owner')), true)
+    assert.equal(existsSync(join(leaseDir, 'preexisting-dead.owner')), true)
+    assert.equal(existsSync(join(leaseDir, 'preexisting-live.owner')), true)
+  } finally {
+    rmSync(root, { recursive: true, force: true })
+  }
+})
+
+test('stale interrupted CLI workers are reaped only when PID, command line and time still match', async () => {
+  const activity = new ActivityLog({ path: null })
+  const started = new Date().toISOString()
+  const add = (workerPid) => {
+    const record = activity.startRecord({
+      kind: 'cli_call', cli: 'minimax', transport: 'cli', model: 'MiniMax-M4', workerPid, startedAt: started,
+    })
+    activity.finishRecord(record.id, { status: 'interrupted', error: '上次运行在记录结束前中断。' })
+    return record.id
+  }
+  const matching = add(4321)
+  const unrelated = add(4322)
+  const staleTime = add(4323)
+  const kills = []
+  const inspectProcess = async (pid) => {
+    const created = new Date(Date.parse(started) + 400).toISOString()
+    if (pid === 4321) {
+      return {
+        pid,
+        cmd: 'C:\\Windows\\System32\\cmd.exe /d /s /c "C:\\Tools\\mcode.cmd exec --input - --output-format json"',
+        created,
+      }
+    }
+    if (pid === 4322) return { pid, cmd: 'notepad.exe C:\\notes.txt', created }
+    return { pid, cmd: 'cmd.exe /c mcode.cmd exec --input -', created: new Date(Date.parse(started) - 3600000).toISOString() }
+  }
+  const killProcessTree = async (pid) => {
+    kills.push(pid)
+    return true
+  }
+  const reaped = await cleanupStaleCliWorkers(activity, { platform: 'win32', inspectProcess, killProcessTree })
+  assert.deepEqual(reaped, [4321])
+  assert.deepEqual(kills, [4321])
+  const updated = activity.get(matching)
+  assert.equal(updated.staleWorkerReaped, true)
+  assert.match(updated.error, /已回收/)
+  assert.equal(activity.get(unrelated).staleWorkerReaped, undefined)
+  assert.equal(activity.get(staleTime).staleWorkerReaped, undefined)
+  // A second startup sweep must not kill the same interrupted record again.
+  assert.deepEqual(
+    await cleanupStaleCliWorkers(activity, { platform: 'win32', inspectProcess, killProcessTree }),
+    [],
+  )
+  assert.deepEqual(kills, [4321])
+})
+
+test('disabling the bundle aborts any active CLI run instead of leaving it behind', async () => {
+  const hanging = new EventEmitter()
+  hanging.stdout = new PassThrough()
+  hanging.stderr = new PassThrough()
+  hanging.stdin = new PassThrough()
+  let killed = 0
+  hanging.kill = () => {
+    killed += 1
+    hanging.emit('close', null, 'SIGTERM')
+  }
+  const host = await createHost({
+    cliFindCommand: (command) => (command === 'mcode' ? 'C:\\Tools\\mcode.exe' : 'C:\\Tools\\kimi.cmd'),
+    cliSpawnCommand: () => hanging,
+  })
+  const provider = host.providers.get(cliProviderName('designer'))
+  const run = await provider.start({
+    prompt: [{ type: 'text', text: '完成页面。' }],
+    cwd: 'D:\\work',
+    signal: new AbortController().signal,
+  })
+  host.dispose()
+  const result = await run.result
+  assert.equal(result.stopReason, 'aborted')
+  assert.equal(killed, 1)
+  assert.equal(host.providers.size, 0)
+})
+
+test('a Session can opt out of collaboration while the bundle stays enabled, and opt back in', async () => {
+  const store = createMemoryWorkflowStore()
+  const host = await createHost({ workflowStore: store })
+  const baseline = { provider: 'user-pick', model: 'user-model', reasoningEffort: 'low' }
+  const agent = createFakeAgent('session-optout', baseline)
+  host.agents.push(agent)
+  await host.emit('agent/created', { agent, source: 'startup' })
+  assert.match(agent.promptText(), /需求澄清官/)
+  let status = (await host.sessionStatus('session-optout')).body
+  assert.equal(status.collaborationEnabled, true)
+  assert.equal(status.managed, true)
+  assert.ok(status.workflows.some((workflow) => workflow.id === 'direct'))
+
+  let response = await host.workflowAction({ action: 'set-collaboration', sessionId: 'session-optout', enabled: false })
+  assert.equal(response.statusCode, 200)
+  assert.equal(response.body.collaborationEnabled, false)
+  assert.equal(response.body.session.managed, false)
+  assert.equal(response.body.session.collaborationEnabled, false)
+  assert.equal(agent.promptText(), null)
+  assert.deepEqual(agent.activeTools(), [])
+  assert.deepEqual(agent.selection(), baseline)
+  await settlePersistence()
+  assert.equal(store.snapshot().sessions['session-optout'].collaboration, false)
+
+  // Sending a normal prompt must not silently re-enable collaboration.
+  await host.emit('agent/inbox/inserted', { agent, message: { source: { kind: 'user' } } })
+  assert.equal(agent.promptText(), null)
+  await settlePersistence()
+  assert.equal(store.snapshot().sessions['session-optout'].hasUserInput, true)
+  status = (await host.sessionStatus('session-optout')).body
+  assert.equal(status.collaborationEnabled, false)
+  assert.equal(status.hasUserInput, true)
+
+  // The opt-out survives a host reload.
+  const reloaded = await createHost({ workflowStore: store })
+  const resumed = createFakeAgent('session-optout', baseline)
+  reloaded.agents.push(resumed)
+  await reloaded.emit('agent/created', { agent: resumed, source: 'startup' })
+  assert.equal(resumed.promptText(), null)
+  assert.deepEqual(resumed.activeTools(), [])
+  assert.deepEqual(resumed.selection(), baseline)
+
+  response = await reloaded.workflowAction({ action: 'set-collaboration', sessionId: 'session-optout', enabled: true })
+  assert.equal(response.statusCode, 200)
+  assert.equal(response.body.collaborationEnabled, true)
+  assert.equal(response.body.attached, true)
+  assert.equal(response.body.session.managed, true)
+  assert.match(resumed.promptText(), /需求澄清官/)
+  assert.deepEqual(resumed.selection(), {
+    provider: 'deepseek-account', model: 'deepseek-flash', reasoningEffort: 'high',
+  })
+  await settlePersistence()
+  assert.equal('collaboration' in store.snapshot().sessions['session-optout'], false)
+
+  const invalid = await reloaded.workflowAction({ action: 'set-collaboration', sessionId: 'session-optout', enabled: 'yes' })
+  assert.equal(invalid.statusCode, 400)
+  assert.equal(invalid.body.error, 'invalid-enabled')
+  const missing = await reloaded.workflowAction({ action: 'set-collaboration', enabled: false })
+  assert.equal(missing.statusCode, 400)
+  assert.equal(missing.body.error, 'missing-session-id')
+})
+
+test('opting out after handoff restores the user model and opting back in resumes the saved phase', async () => {
+  const host = await createHost()
+  const baseline = { provider: 'user-pick', model: 'user-model', reasoningEffort: 'low' }
+  const agent = createFakeAgent('session-optout-started', baseline)
+  host.agents.push(agent)
+  await host.emit('agent/created', { agent, source: 'startup' })
+  await host.emit('agent/inbox/inserted', { agent, message: { source: { kind: 'user' } } })
+  await confirmRequirements(agent)
+  assert.match(agent.promptText(), /项目总指挥/)
+  assert.equal(agent.activeTools().includes('team_delegate'), true)
+
+  let response = await host.workflowAction({ action: 'set-collaboration', sessionId: 'session-optout-started', enabled: false })
+  assert.equal(response.statusCode, 200)
+  assert.equal(agent.promptText(), null)
+  assert.deepEqual(agent.activeTools(), [])
+  assert.deepEqual(agent.selection(), baseline)
+  assert.equal(response.body.session.phase, 'manager')
+  assert.equal(response.body.session.requirementsOutcome, 'completed')
+
+  response = await host.workflowAction({ action: 'set-collaboration', sessionId: 'session-optout-started', enabled: true })
+  assert.equal(response.statusCode, 200)
+  assert.equal(response.body.session.phase, 'manager')
+  assert.equal(response.body.session.requirementsOutcome, 'completed')
+  assert.match(agent.promptText(), /项目总指挥/)
+  assert.equal(agent.activeTools().includes('team_delegate'), true)
+  assert.deepEqual(agent.selection(), {
+    provider: 'moonshotai-cn', model: 'kimi-k3.1-pro', reasoningEffort: 'max',
+  })
+})
+
+test('the original user model baseline survives a host reload while collaboration stays on', async () => {
+  const store = createMemoryWorkflowStore()
+  const host = await createHost({ workflowStore: store })
+  const baseline = { provider: 'user-pick', model: 'user-model', reasoningEffort: 'low' }
+  const agent = createFakeAgent('session-baseline', baseline)
+  host.agents.push(agent)
+  await host.emit('agent/created', { agent, source: 'startup' })
+  await settlePersistence()
+  assert.deepEqual(store.snapshot().sessions['session-baseline'].baseline, baseline)
+  host.dispose()
+
+  const reloaded = await createHost({ workflowStore: store })
+  const resumed = createFakeAgent('session-baseline', {
+    provider: 'moonshotai-cn', model: 'kimi-k3.1-pro', reasoningEffort: 'max',
+  })
+  reloaded.agents.push(resumed)
+  await reloaded.emit('agent/created', { agent: resumed, source: 'startup' })
+  assert.match(resumed.promptText(), /需求澄清官/)
+  let response = await reloaded.workflowAction({
+    action: 'set-collaboration', sessionId: 'session-baseline', enabled: false,
+  })
+  assert.equal(response.statusCode, 200)
+  assert.deepEqual(resumed.selection(), baseline)
+  await settlePersistence()
+  assert.deepEqual(store.snapshot().sessions['session-baseline'].baseline, baseline)
+})
+
+test('a manual model choice after opting out becomes the new restore baseline', async () => {
+  const host = await createHost()
+  const userU = { provider: 'user-pick', model: 'user-u', reasoningEffort: 'low' }
+  const userV = { provider: 'user-pick', model: 'user-v', reasoningEffort: 'high' }
+  const agent = createFakeAgent('session-manual-off', userU)
+  host.agents.push(agent)
+  await host.emit('agent/created', { agent, source: 'startup' })
+  let response = await host.workflowAction({
+    action: 'set-collaboration', sessionId: 'session-manual-off', enabled: false,
+  })
+  assert.equal(response.statusCode, 200)
+  assert.deepEqual(agent.selection(), userU)
+
+  // The user manually switches to a new model while collaboration is off.
+  agent.model.select(userV)
+  response = await host.workflowAction({
+    action: 'set-collaboration', sessionId: 'session-manual-off', enabled: true,
+  })
+  assert.equal(response.statusCode, 200)
+  assert.match(agent.promptText(), /需求澄清官/)
+  response = await host.workflowAction({
+    action: 'set-collaboration', sessionId: 'session-manual-off', enabled: false,
+  })
+  assert.equal(response.statusCode, 200)
+  assert.deepEqual(agent.selection(), userV)
+  await settlePersistence()
+  assert.deepEqual(host.workflowStore.snapshot().sessions['session-manual-off'].baseline, userV)
+})
+
+test('a manual model choice during collaboration survives a workflow switch and opt-out', async () => {
+  const host = await createHost()
+  const userU = { provider: 'user-pick', model: 'user-u', reasoningEffort: 'low' }
+  const userV = { provider: 'user-pick', model: 'user-v', reasoningEffort: 'high' }
+  const agent = createFakeAgent('session-manual-on', userU)
+  host.agents.push(agent)
+  await host.emit('agent/created', { agent, source: 'startup' })
+  assert.match(agent.promptText(), /需求澄清官/)
+
+  // The user manually switches model while the plugin owns the requirements route.
+  agent.model.select(userV)
+  let response = await host.workflowAction({
+    action: 'select-workflow', sessionId: 'session-manual-on', workflowId: 'direct',
+  })
+  assert.equal(response.statusCode, 200)
+  assert.match(agent.promptText(), /项目总指挥/)
+  assert.deepEqual(agent.selection(), {
+    provider: 'moonshotai-cn', model: 'kimi-k3.1-pro', reasoningEffort: 'max',
+  })
+  await settlePersistence()
+  assert.deepEqual(host.workflowStore.snapshot().sessions['session-manual-on'].baseline, userV)
+
+  response = await host.workflowAction({
+    action: 'set-collaboration', sessionId: 'session-manual-on', enabled: false,
+  })
+  assert.equal(response.statusCode, 200)
+  assert.deepEqual(agent.selection(), userV)
+  await host.workflowAction({
+    action: 'set-collaboration', sessionId: 'session-manual-on', enabled: true,
+  })
+  await host.workflowAction({
+    action: 'set-collaboration', sessionId: 'session-manual-on', enabled: false,
+  })
+  assert.deepEqual(agent.selection(), userV)
+
+  // Manual switch during collaboration with no workflow change keeps V too.
+  const second = createFakeAgent('session-manual-direct', userU)
+  host.agents.push(second)
+  await host.emit('agent/created', { agent: second, source: 'startup' })
+  second.model.select(userV)
+  response = await host.workflowAction({
+    action: 'set-collaboration', sessionId: 'session-manual-direct', enabled: false,
+  })
+  assert.equal(response.statusCode, 200)
+  assert.deepEqual(second.selection(), userV)
+  await settlePersistence()
+  assert.deepEqual(host.workflowStore.snapshot().sessions['session-manual-direct'].baseline, userV)
+})
+
+test('a failed enable save rolls back the attachment and keeps the Session opted out', async () => {
+  let data = null
+  let failSaves = 0
+  const store = {
+    async load() { return data ? JSON.parse(JSON.stringify(data)) : null },
+    async save(next) {
+      if (failSaves > 0) {
+        failSaves -= 1
+        throw new Error('disk full')
+      }
+      data = JSON.parse(JSON.stringify(next))
+    },
+    snapshot() { return data ? JSON.parse(JSON.stringify(data)) : null },
+  }
+  const host = await createHost({ workflowStore: store })
+  const baseline = { provider: 'user-pick', model: 'user-model', reasoningEffort: 'low' }
+  const agent = createFakeAgent('session-save-fail', baseline)
+  host.agents.push(agent)
+  await host.emit('agent/created', { agent, source: 'startup' })
+  await settlePersistence()
+
+  let response = await host.workflowAction({
+    action: 'set-collaboration', sessionId: 'session-save-fail', enabled: false,
+  })
+  assert.equal(response.statusCode, 200)
+  await settlePersistence()
+  assert.equal(store.snapshot().sessions['session-save-fail'].collaboration, false)
+
+  failSaves = 2
+  response = await host.workflowAction({
+    action: 'set-collaboration', sessionId: 'session-save-fail', enabled: true,
+  })
+  assert.equal(response.statusCode, 500)
+  assert.equal(response.body.error, 'collaboration-save-failed')
+  assert.equal(agent.promptText(), null)
+  assert.deepEqual(agent.activeTools(), [])
+  assert.deepEqual(agent.selection(), baseline)
+  const status = (await host.sessionStatus('session-save-fail')).body
+  assert.equal(status.collaborationEnabled, false)
+  assert.equal(status.managed, false)
+  await settlePersistence()
+  assert.equal(store.snapshot().sessions['session-save-fail'].collaboration, false)
+})
+
+test('the composer quick picker switches the current Session and the default for blank Sessions', async () => {
+  const host = await createHost()
+  const baseline = { provider: 'user-pick', model: 'user-model', reasoningEffort: 'low' }
+  const blank = createFakeAgent('session-quick-blank', baseline)
+  const started = createFakeAgent('session-quick-started', baseline)
+  const otherBlank = createFakeAgent('session-quick-other-blank', baseline)
+  host.agents.push(blank, started, otherBlank)
+  for (const agent of [blank, started, otherBlank]) {
+    await host.emit('agent/created', { agent, source: 'startup' })
+  }
+  await host.emit('agent/inbox/inserted', { agent: started, message: { source: { kind: 'user' } } })
+  await confirmRequirements(started)
+  assert.match(started.promptText(), /项目总指挥/)
+
+  // Switching a started Session to "direct" reattaches the new team in manager
+  // mode without asking for a fresh requirements handoff.
+  let response = await host.workflowAction({
+    action: 'select-workflow', sessionId: 'session-quick-started', workflowId: 'direct',
+  })
+  assert.equal(response.statusCode, 200)
+  assert.equal(response.body.activeWorkflowId, 'direct')
+  assert.equal(response.body.workflowId, 'direct')
+  assert.equal(response.body.session.workflow.id, 'direct')
+  assert.equal(response.body.session.phase, 'manager')
+  assert.equal(response.body.session.requirementsOutcome, 'none')
+  assert.equal(response.body.session.collaborationEnabled, true)
+  assert.match(started.promptText(), /项目总指挥/)
+  assert.deepEqual(started.activeTools(), ['team_delegate'])
+  assert.deepEqual(started.selection(), {
+    provider: 'moonshotai-cn', model: 'kimi-k3.1-pro', reasoningEffort: 'max',
+  })
+
+  // Blank Sessions follow the new default; the explicit current-Session
+  // switch above preserved the original user model as the restoration target.
+  for (const agent of [blank, otherBlank]) {
+    assert.match(agent.promptText(), /项目总指挥/)
+    assert.deepEqual(agent.activeTools(), ['team_delegate'])
+    assert.deepEqual(agent.selection(), {
+      provider: 'moonshotai-cn', model: 'kimi-k3.1-pro', reasoningEffort: 'max',
+    })
+  }
+  // A blank Session can be switched to a requirements-first workflow before
+  // any user input; other blank Sessions follow the new default too.
+  response = await host.workflowAction({
+    action: 'select-workflow', sessionId: 'session-quick-blank', workflowId: 'standard',
+  })
+  assert.equal(response.statusCode, 200)
+  assert.equal(response.body.activeWorkflowId, 'standard')
+  assert.equal(response.body.session.phase, 'requirements')
+  assert.match(blank.promptText(), /需求澄清官/)
+  assert.ok(blank.activeTools().includes('confirm_requirements'))
+  assert.ok(blank.activeTools().includes('team_delegate'))
+  assert.match(otherBlank.promptText(), /需求澄清官/)
+  assert.ok(otherBlank.activeTools().includes('confirm_requirements'))
+  // The already-started Session keeps its own direct workflow snapshot.
+  assert.match(started.promptText(), /项目总指挥/)
+  assert.deepEqual(storeSessionWorkflowId(host, 'session-quick-started'), 'direct')
+  await host.workflowAction({ action: 'set-collaboration', sessionId: 'session-quick-started', enabled: false })
+  assert.deepEqual(started.selection(), baseline)
+
+  // Choosing while collaboration is off updates the workflow selection and
+  // default but keeps the Session opted out until it is enabled.
+  response = await host.workflowAction({
+    action: 'select-workflow', sessionId: 'session-quick-started', workflowId: 'standard',
+  })
+  assert.equal(response.statusCode, 200)
+  assert.equal(response.body.session.collaborationEnabled, false)
+  assert.equal(response.body.session.workflow.id, 'standard')
+  assert.equal(response.body.session.managed, false)
+  assert.equal(started.promptText(), null)
+  assert.deepEqual(started.selection(), baseline)
+
+  response = await host.workflowAction({
+    action: 'set-collaboration', sessionId: 'session-quick-started', enabled: true,
+  })
+  assert.equal(response.statusCode, 200)
+  assert.equal(response.body.session.workflow.id, 'standard')
+  assert.equal(response.body.session.phase, 'manager')
+  assert.match(started.promptText(), /项目总指挥/)
+  assert.deepEqual(started.selection(), {
+    provider: 'moonshotai-cn', model: 'kimi-k3.1-pro', reasoningEffort: 'max',
+  })
+
+  assert.match(blank.promptText(), /需求澄清官/)
+  assert.equal((await host.sessionStatus('session-quick-blank')).body.workflow.id, 'standard')
+
+  const invalid = await host.workflowAction({
+    action: 'select-workflow', sessionId: 'session-quick-blank', workflowId: 'missing-workflow',
+  })
+  assert.equal(invalid.statusCode, 404)
+  assert.equal(invalid.body.error, 'workflow-not-found')
+  const missingSession = await host.workflowAction({
+    action: 'select-workflow', workflowId: 'direct',
+  })
+  assert.equal(missingSession.statusCode, 400)
+  assert.equal(missingSession.body.error, 'missing-session-id')
+})
+
+function storeSessionWorkflowId(host, sessionId) {
+  return host.workflowStore.snapshot().sessions[sessionId]?.workflow?.id
+}

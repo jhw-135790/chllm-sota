@@ -1,9 +1,10 @@
 import { execFile, spawn } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
-import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs'
+import { existsSync, readFileSync, readdirSync, statSync, unlinkSync } from 'node:fs'
 import { mkdir, readFile, rename, unlink, writeFile } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { dirname, extname, isAbsolute, join } from 'node:path'
+import { fileURLToPath } from 'node:url'
 import { promisify } from 'node:util'
 import { ActivityLog, addUsage, normalizeUsage } from './activity.js'
 
@@ -26,7 +27,7 @@ export const RECORDS_PATH = '/plugins/chllm-sota/records'
 export const SESSION_STATUS_PATH = '/plugins/chllm-sota/session-status'
 export const CLI_INSTALL_PATH = '/plugins/chllm-sota/cli/install'
 export const PLUGIN_NAME = '@local/chllm-sota'
-export const PLUGIN_VERSION = '0.6.1'
+export const PLUGIN_VERSION = '0.7.0'
 export const inject = ['llm', 'tools', 'subagents', 'agents']
 
 const DELEGATE_TOOL = 'team_delegate'
@@ -324,7 +325,18 @@ const BUILTIN_WORKFLOW_DRAFTS = [
 const DELEGATE_ROLES = ['executor', 'reviewer', 'designer', 'video']
 const IMAGE_TOOL_NAMES = ['generate_image', 'generate_images', 'edit_image']
 const VIDEO_TOOL_PATTERN = /video/i
-const CLI_DEFAULT_TIMEOUT_MS = 30 * 60 * 1000
+// Long coding delegates can legitimately run for a while. A 30 minute hard
+// cutoff used to kill MiniMax mid-task. Keep the public deadline at 60
+// minutes and make CLIs stop themselves a little earlier so their runtime can
+// flush and shut down cleanly instead of being force-killed.
+const CLI_DEFAULT_TIMEOUT_MS = 60 * 60 * 1000
+const CLI_COOPERATIVE_TIMEOUT_MARGIN_MS = 30 * 1000
+const WINDOWS_GRACEFUL_STOP_GRACE_MS = 10 * 1000
+const WINDOWS_CONSOLE_SIGNAL_SCRIPT = join(
+  dirname(fileURLToPath(import.meta.url)),
+  'scripts',
+  'console-signal.ps1',
+)
 const CLI_OUTPUT_LIMIT = 16 * 1024 * 1024
 const CLI_STDERR_LIMIT = 8000
 
@@ -1641,7 +1653,7 @@ function spawnResolvedCommand(executable, args, options) {
  * Translate one worker role into the documented non-interactive CLI call.
  * The prompt is always sent over stdin, never interpolated into a shell line.
  */
-export function buildCliInvocation(spec, task) {
+export function buildCliInvocation(spec, task, options = {}) {
   if (spec.cli === 'kimi') {
     return {
       outputKind: 'kimi-stream-json',
@@ -1659,6 +1671,13 @@ export function buildCliInvocation(spec, task) {
     if (spec.cliPromptMode) args.push('--prompt-mode', spec.cliPromptMode)
     if (spec.cliModel) args.push('--model', spec.cliModel)
     if (spec.reasoningEffort) args.push('--effort', spec.reasoningEffort)
+    const limit = options && Number(options.timeoutMs)
+    if (Number.isFinite(limit) && limit > CLI_COOPERATIVE_TIMEOUT_MARGIN_MS + 1000) {
+      // Let `mcode exec` own the deadline first: it aborts the run, returns a
+      // structured timeout result, removes its runtime lease and exits. The
+      // wrapper's hard timer stays as the last-resort process-tree reaper.
+      args.push('--timeout', `${Math.floor((limit - CLI_COOPERATIVE_TIMEOUT_MARGIN_MS) / 1000)}s`)
+    }
     return {
       outputKind: 'minimax-json',
       stdin: String(task ?? ''),
@@ -1732,6 +1751,7 @@ export function parseMinimaxJsonOutput(stdout) {
     error: `MiniMax Code CLI 返回状态 ${String(result.status || 'unknown')}${detail ? `：${detail}` : ''}`,
     model,
     usage,
+    ...(result.status === 'timeout' ? { timedOut: true } : {}),
   }
 }
 
@@ -1806,6 +1826,222 @@ export function readKimiUsageByModel(sessionId, env = process.env) {
   return usage ? { usage, byModel } : null
 }
 
+function powershellExecutable(env = process.env) {
+  const root = nonEmptyString(env.SystemRoot) || nonEmptyString(env.windir) || nonEmptyString(process.env.SystemRoot) || 'C:\\Windows'
+  const candidate = join(root, 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe')
+  return existsSync(candidate) ? candidate : 'powershell.exe'
+}
+
+/**
+ * Send Ctrl+C to a Windows CLI's console so `mcode exec` (and other Node
+ * CLIs that handle SIGINT) can abort, shut down their runtime and release
+ * owner leases instead of being force-killed. Returns false when the target
+ * has no console, no helper is available, or the console is shared with the
+ * host / another process; the caller then falls back to taskkill /T /F.
+ */
+function signalWindowsConsoleTree(pid, env = process.env) {
+  return new Promise((resolve) => {
+    if (process.platform !== 'win32' || !Number.isInteger(pid) || pid <= 0) {
+      resolve(false)
+      return
+    }
+    if (!existsSync(WINDOWS_CONSOLE_SIGNAL_SCRIPT)) {
+      resolve(false)
+      return
+    }
+    try {
+      execFile(
+        powershellExecutable(env),
+        [
+          '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass',
+          '-File', WINDOWS_CONSOLE_SIGNAL_SCRIPT,
+          '-TargetPid', String(pid),
+          '-HostPid', String(process.pid),
+        ],
+        { windowsHide: true, timeout: 15000, maxBuffer: 64 * 1024 },
+        (error) => resolve(!error),
+      )
+    } catch {
+      resolve(false)
+    }
+  })
+}
+
+/** Runtime owner-lease directories mcode may use for the current profile. */
+export function minimaxOwnerLeaseDirs(env = process.env) {
+  const home = nonEmptyString(env.USERPROFILE) || nonEmptyString(env.HOME) || homedir()
+  // An explicit MINIMAX_DATA_DIR isolates this CLI from the desktop app's
+  // default data directory; only inspect that directory in that case.
+  const roots = nonEmptyString(env.MINIMAX_DATA_DIR)
+    ? [env.MINIMAX_DATA_DIR]
+    : [join(home, '.minimax'), join(home, '.minimax-code')]
+  return [...new Set(roots.map((root) => join(root, 'v2', 'runtime-owner-leases')))]
+}
+
+/** Snapshot the `.owner` lease files present before a MiniMax CLI run. */
+export function snapshotMinimaxOwnerLeases(env = process.env) {
+  const files = new Set()
+  for (const dir of minimaxOwnerLeaseDirs(env)) {
+    try {
+      for (const entry of readdirSync(dir, { withFileTypes: true })) {
+        if (entry.isFile() && entry.name.endsWith('.owner')) files.add(join(dir, entry.name))
+      }
+    } catch {}
+  }
+  return files
+}
+
+function isProcessAlive(pid) {
+  if (!Number.isInteger(pid) || pid <= 0) return false
+  try {
+    process.kill(pid, 0)
+    return true
+  } catch (error) {
+    return Boolean(error && error.code === 'EPERM')
+  }
+}
+
+/**
+ * After a MiniMax CLI run, remove only NEW `.owner` leases whose owner PID is
+ * already dead. This is a safety net for force-kill fallbacks: normal
+ * `mcode` shutdown (including --timeout and Ctrl+C) removes its own lease.
+ * Existing leases and leases owned by a live runtime are never touched.
+ */
+export function cleanupMinimaxStaleOwnerLeases(before, env = process.env) {
+  if (!(before instanceof Set)) return []
+  const removed = []
+  for (const dir of minimaxOwnerLeaseDirs(env)) {
+    let entries
+    try {
+      entries = readdirSync(dir, { withFileTypes: true })
+    } catch {
+      continue
+    }
+    for (const entry of entries) {
+      if (!entry.isFile() || !entry.name.endsWith('.owner')) continue
+      const file = join(dir, entry.name)
+      if (before.has(file)) continue
+      let ownerPid = null
+      try {
+        const parsed = JSON.parse(readFileSync(file, 'utf8'))
+        if (parsed && Number.isInteger(parsed.pid)) ownerPid = parsed.pid
+      } catch {}
+      if (ownerPid && isProcessAlive(ownerPid)) continue
+      try {
+        unlinkSync(file)
+        removed.push(file)
+      } catch {}
+    }
+  }
+  return removed
+}
+
+async function inspectWindowsProcess(pid) {
+  const script = [
+    `$p = Get-CimInstance Win32_Process -Filter "ProcessId=${Number(pid)}" -ErrorAction SilentlyContinue`,
+    'if ($p) {',
+    '  [pscustomobject]@{',
+    '    pid = [int]$p.ProcessId',
+    '    cmd = [string]$p.CommandLine',
+    '    created = ([DateTime]$p.CreationDate).ToUniversalTime().ToString("o")',
+    '  } | ConvertTo-Json -Compress',
+    '}',
+  ].join('\n')
+  try {
+    const { stdout } = await execFileAsync(
+      powershellExecutable(),
+      ['-NoProfile', '-NonInteractive', '-Command', script],
+      { encoding: 'utf8', windowsHide: true, timeout: 15000, maxBuffer: 128 * 1024 },
+    )
+    const text = String(stdout || '').trim()
+    if (!text) return null
+    const info = JSON.parse(text)
+    return info && typeof info === 'object' ? info : null
+  } catch {
+    return null
+  }
+}
+
+function isExpectedStaleCliWorker(record, info) {
+  if (!record || !info) return false
+  if (info.pid !== undefined && Number(info.pid) !== record.workerPid) return false
+  const commandLine = String(info.cmd || info.commandLine || '')
+  if (!commandLine) return false
+  const matches = record.cli === 'minimax'
+    ? /mcode(?:\.cmd|\.exe)?/i.test(commandLine) && /\bexec\b/i.test(commandLine)
+    : record.cli === 'kimi'
+      ? /kimi(?:\.exe|\.cmd)?/i.test(commandLine) && /(?:--prompt|--stdin|stream-json)/i.test(commandLine)
+      : /mcode|kimi/i.test(commandLine)
+  if (!matches) return false
+  const created = Date.parse(info.created || info.createdAt || '')
+  const started = Date.parse(record.startedAt || '')
+  if (!Number.isFinite(created) || !Number.isFinite(started)) return false
+  // Guard against PID reuse: a worker recorded by this run must have been
+  // created around the time the run started (not hours before/after it).
+  return created >= started - 120000 && created <= started + 300000
+}
+
+function killWindowsProcessTree(pid) {
+  return new Promise((resolve) => {
+    try {
+      execFile('taskkill', ['/pid', String(pid), '/t', '/f'], { windowsHide: true, timeout: 15000 }, (error) => {
+        resolve(!error)
+      })
+    } catch {
+      resolve(false)
+    }
+  })
+}
+
+/**
+ * On plugin startup, look for CLI records that a previous host crash left as
+ * `interrupted` and reap their worker if it is still alive. Only Windows is
+ * handled; a process is killed only if its command line still looks like the
+ * recorded CLI and its creation time matches the recorded start (avoiding PID
+ * reuse). Tests can inject `inspectProcess` / `killProcessTree`.
+ */
+export async function cleanupStaleCliWorkers(activity, options = {}) {
+  const platform = options.platform || process.platform
+  if (platform !== 'win32' || !activity || typeof activity.list !== 'function') return []
+  let records = []
+  try {
+    records = activity.list({ kind: 'cli_call', limit: 500 })
+  } catch {
+    return []
+  }
+  const inspect = typeof options.inspectProcess === 'function' ? options.inspectProcess : inspectWindowsProcess
+  const kill = typeof options.killProcessTree === 'function' ? options.killProcessTree : killWindowsProcessTree
+  const reaped = []
+  for (const record of records) {
+    if (!record || record.kind !== 'cli_call' || record.status !== 'interrupted') continue
+    if (record.staleWorkerReaped === true) continue
+    if (!Number.isInteger(record.workerPid) || record.workerPid <= 0) continue
+    let info = null
+    try {
+      info = await inspect(record.workerPid)
+    } catch {
+      info = null
+    }
+    if (!isExpectedStaleCliWorker(record, info)) continue
+    let killed = false
+    try {
+      killed = await kill(record.workerPid)
+    } catch {
+      killed = false
+    }
+    if (!killed) continue
+    reaped.push(record.workerPid)
+    try {
+      activity.updateRecord(record.id, {
+        staleWorkerReaped: true,
+        staleWorkerReapedAt: new Date().toISOString(),
+        error: `${record.error || '上次运行在记录结束前中断。'}\n上次崩溃遗留的 CLI 进程（PID ${record.workerPid}）已回收。`,
+      })
+    } catch {}
+  }
+  return reaped
+}
+
 /**
  * Execute one CLI agent as a DSH-compatible external subagent run. The agent
  * uses its own login, tools, MCP configuration and workspace rules.
@@ -1824,7 +2060,7 @@ export function runCliAgent({
   parentSessionId = null,
 }) {
   if (signal && signal.aborted) throw new Error('CLI 任务在启动前已被取消。')
-  const invocation = buildCliInvocation(spec, task)
+  const invocation = buildCliInvocation(spec, task, { timeoutMs })
   const id = randomUUID()
   const cliName = spec.cli === 'kimi' ? 'Kimi Code CLI' : 'MiniMax Code CLI'
   const initialModel = spec.cli === 'kimi'
@@ -1845,6 +2081,7 @@ export function runCliAgent({
         parentSessionId,
         agentId: id,
         executable,
+        timeoutMs,
       })
     : null
   const recordId = record ? record.id : null
@@ -1862,6 +2099,11 @@ export function runCliAgent({
     } catch {}
   }
 
+  // MiniMax keeps a runtime owner lease while mcode runs. Normal shutdown
+  // removes it; if a force-kill fallback ever runs, only leases created during
+  // this run and owned by a dead PID are swept below.
+  const ownerLeasesBefore = spec.cli === 'minimax' ? snapshotMinimaxOwnerLeases(env) : null
+
   let child
   try {
     child = spawnCommand(executable, invocation.args, {
@@ -1875,11 +2117,22 @@ export function runCliAgent({
       },
       stdio: ['pipe', 'pipe', 'pipe'],
       windowsHide: true,
+      // On POSIX make the CLI the leader of a new process group, so an abort
+      // can terminate the whole worker tree rather than leaving grandchildren
+      // behind. Windows uses taskkill /T below.
+      detached: process.platform !== 'win32',
     })
   } catch (error) {
     const message = `无法启动 ${spec.cli} CLI：${readableError(error)}`
     recordOutcome('failed', { error: message })
     throw new Error(message)
+  }
+  if (ledger && recordId) {
+    try {
+      ledger.updateRecord(recordId, {
+        workerPid: Number.isInteger(child.pid) ? child.pid : null,
+      })
+    } catch {}
   }
 
   let settled = false
@@ -1896,24 +2149,52 @@ export function runCliAgent({
   let timeoutTimer
 
   function terminateChild() {
-    if (!child || !child.pid) {
-      try { child.kill?.() } catch {}
-      return
-    }
-    if (process.platform === 'win32') {
+    if (!child) return
+    if (!child.pid) {
       if (killIssued) return
       killIssued = true
-      execFile('taskkill', ['/pid', String(child.pid), '/t', '/f'], { windowsHide: true }, (error) => {
-        if (error) {
-          try { child.kill() } catch {}
-        }
-      })
+      try { child.kill?.() } catch {}
       return
     }
     if (killIssued) return
     killIssued = true
-    try { child.kill('SIGTERM') } catch {}
-    forceTimer = setTimeout(() => { try { child.kill('SIGKILL') } catch {} }, 2000)
+    if (process.platform === 'win32') {
+      const killTree = () => {
+        if (settled) return
+        try {
+          execFile('taskkill', ['/pid', String(child.pid), '/t', '/f'], { windowsHide: true }, (error) => {
+            if (error) {
+              try { child.kill() } catch {}
+            }
+          })
+        } catch {
+          try { child.kill() } catch {}
+        }
+      }
+      // Prefer letting mcode handle SIGINT so it can flush and shut down its
+      // runtime. If it cannot receive Ctrl+C (no console / shared console),
+      // fall back to the process-tree reaper immediately.
+      void signalWindowsConsoleTree(child.pid, env).then((signalled) => {
+        if (settled) return
+        if (!signalled) {
+          killTree()
+          return
+        }
+        forceTimer = setTimeout(() => {
+          forceTimer = null
+          if (!settled) killTree()
+        }, WINDOWS_GRACEFUL_STOP_GRACE_MS)
+        forceTimer.unref?.()
+      }).catch(() => {
+        if (!settled) killTree()
+      })
+      return
+    }
+    const signalTree = (sig) => {
+      try { process.kill(-child.pid, sig) } catch { try { child.kill(sig) } catch {} }
+    }
+    signalTree('SIGTERM')
+    forceTimer = setTimeout(() => { signalTree('SIGKILL') }, 5000)
     forceTimer.unref?.()
   }
 
@@ -1923,6 +2204,22 @@ export function runCliAgent({
     if (timeoutTimer) clearTimeout(timeoutTimer)
     if (forceTimer) clearTimeout(forceTimer)
     if (signal) signal.removeEventListener('abort', onAbort)
+    if (ownerLeasesBefore) {
+      // Wait a moment for the dying runtime to release its own lease; retry a
+      // few times only when a new dead-owner lease is still present.
+      let attempts = 0
+      const sweep = () => {
+        attempts += 1
+        let removed = []
+        try { removed = cleanupMinimaxStaleOwnerLeases(ownerLeasesBefore, env) } catch {}
+        if (removed.length === 0 && attempts < 6) {
+          const timer = setTimeout(sweep, 500)
+          timer.unref?.()
+        }
+      }
+      const timer = setTimeout(sweep, 500)
+      timer.unref?.()
+    }
     if (spawnError) {
       const diagnostic = truncateUtf8(`启动 ${spec.cli} CLI 失败：${readableError(spawnError)}`, 4000)
       recordOutcome('failed', { error: diagnostic })
@@ -1942,16 +2239,6 @@ export function runCliAgent({
       })
       return
     }
-    if (timedOut) {
-      const diagnostic = truncateUtf8(`${spec.cli} CLI 执行超时（${Math.round(timeoutMs / 1000)} 秒）。`, 4000)
-      recordOutcome('failed', { error: diagnostic })
-      resolveResult({
-        output: [],
-        stopReason: 'error',
-        diagnostic,
-      })
-      return
-    }
     const parsed = invocation.outputKind === 'kimi-stream-json'
       ? parseKimiStreamOutput(stdout)
       : parseMinimaxJsonOutput(stdout)
@@ -1967,8 +2254,47 @@ export function runCliAgent({
       }
     }
     if (!usageByModel && usage && usedModel) usageByModel = { [usedModel]: usage }
+    if (timedOut) {
+      const tail = stderrTail.trim() ? `\n${stderrTail.trim()}` : ''
+      const diagnostic = truncateUtf8(`${spec.cli} CLI 执行超时（${Math.max(1, Math.round(timeoutMs / 1000))} 秒）；已停止并回收其进程树。${tail}`, 4000)
+      recordOutcome('failed', {
+        error: diagnostic,
+        usage,
+        usageByModel,
+        model: usedModel,
+        finishReason: 'timeout',
+      })
+      resolveResult({
+        output: [],
+        stopReason: 'error',
+        diagnostic,
+      })
+      return
+    }
     const exitInfo = typeof code === 'number' ? `退出码 ${code}` : `终止信号 ${exitSignal || 'unknown'}`
     if (code !== 0) {
+      if (spec.cli === 'minimax' && parsed.timedOut) {
+        const detail = [parsed.error, stderrTail.trim()].filter(Boolean).join('\n')
+        const taskLimitSeconds = Math.max(1, Math.round(timeoutMs / 1000))
+        const cooperativeSeconds = Math.max(1, Math.round((timeoutMs - CLI_COOPERATIVE_TIMEOUT_MARGIN_MS) / 1000))
+        const diagnostic = truncateUtf8(
+          `MiniMax CLI 执行超时（任务上限 ${taskLimitSeconds} 秒，内置截止 ${cooperativeSeconds} 秒）；已按内置超时自行停止并退出。${detail ? `\n${detail}` : ''}`,
+          4000,
+        )
+        recordOutcome('failed', {
+          error: diagnostic,
+          usage,
+          usageByModel,
+          model: usedModel,
+          finishReason: 'timeout',
+        })
+        resolveResult({
+          output: [],
+          stopReason: 'error',
+          diagnostic,
+        })
+        return
+      }
       const diagnostic = truncateUtf8(`${spec.cli} CLI 执行失败（${exitInfo}）。${stderrTail.trim() ? `\n${stderrTail.trim()}` : ''}`, 4000)
       recordOutcome('failed', {
         error: diagnostic,
@@ -2061,6 +2387,7 @@ export function createCliSubagentProvider({
   env = process.env,
   platform = process.platform,
   ledger = null,
+  onRun = null,
 }) {
   const command = spec.cli === 'kimi' ? 'kimi' : 'mcode'
   return {
@@ -2079,7 +2406,7 @@ export function createCliSubagentProvider({
         .map((block) => block && block.type === 'text' && typeof block.text === 'string' ? block.text : '')
         .filter(Boolean)
         .join('\n\n')
-      return runCliAgent({
+      const run = runCliAgent({
         roleId,
         spec,
         task,
@@ -2092,6 +2419,8 @@ export function createCliSubagentProvider({
         ledger,
         parentSessionId: request.parent ? request.parent.id : null,
       })
+      try { if (typeof onRun === 'function') onRun(run) } catch {}
+      return run
     },
   }
 }
@@ -2587,6 +2916,15 @@ export async function detectLocalEnvironment({
   }
 }
 
+function normalizeSessionRoute(raw) {
+  if (!raw || typeof raw !== 'object') return null
+  const provider = nonEmptyString(raw.provider)
+  const model = nonEmptyString(raw.model)
+  if (!provider || !model) return null
+  const reasoningEffort = nonEmptyString(raw.reasoningEffort)
+  return { provider, model, ...(reasoningEffort ? { reasoningEffort } : {}) }
+}
+
 function normalizeWorkflowSessions(rawSessions, definitions) {
   const sessions = {}
   if (!rawSessions || typeof rawSessions !== 'object' || Array.isArray(rawSessions)) return sessions
@@ -2611,12 +2949,15 @@ function normalizeWorkflowSessions(rawSessions, definitions) {
       if (phase === 'requirements') outcome = 'pending'
       if (!workflow.requirements || !requirementsId) outcome = 'none'
       if (!outcome) outcome = phase === 'requirements' ? 'pending' : 'completed'
+      const baseline = normalizeSessionRoute(item.baseline)
 
       sessions[sessionId] = {
         workflow,
         phase,
         requirementsOutcome: outcome,
         hasUserInput: item.hasUserInput === true,
+        ...(item.collaboration === false ? { collaboration: false } : {}),
+        ...(baseline ? { baseline } : {}),
         ...(typeof item.requirementsSummary === 'string' ? { requirementsSummary: item.requirementsSummary } : {}),
         ...(typeof item.updatedAt === 'string' ? { updatedAt: item.updatedAt } : {}),
       }
@@ -3137,11 +3478,14 @@ export async function apply(ctx, rawConfig = {}, options = {}) {
     return next
   }
   state.persistSession = async function persistSession(entry) {
+    const baseline = normalizeSessionRoute(entry.baseline)
     state.sessionStates[entry.sessionId] = {
       workflow: entry.workflow,
       phase: entry.phase,
       requirementsOutcome: entry.requirementsOutcome,
       hasUserInput: entry.hasUserInput === true,
+      ...(entry.collaboration === false ? { collaboration: false } : {}),
+      ...(baseline ? { baseline } : {}),
       ...(entry.requirementsSummary !== undefined ? { requirementsSummary: entry.requirementsSummary } : {}),
       updatedAt: new Date().toISOString(),
     }
@@ -3181,6 +3525,10 @@ export async function apply(ctx, rawConfig = {}, options = {}) {
   }
 
   function workflowCatalogPayload() {
+    const workflows = workflowList().map((workflow) => ({
+      ...workflow,
+      readiness: workflowReadiness(workflow, state.roles),
+    }))
     return {
       ok: true,
       plugin: PLUGIN_NAME,
@@ -3188,10 +3536,7 @@ export async function apply(ctx, rawConfig = {}, options = {}) {
       updatedAt: new Date().toISOString(),
       defaultWorkflowId: DEFAULT_WORKFLOW_ID,
       activeWorkflowId: state.activeWorkflowId,
-      workflows: workflowList().map((workflow) => ({
-        ...workflow,
-        readiness: workflowReadiness(workflow, state.roles),
-      })),
+      workflows,
       agents: buildWorkflowAgentCatalog(state.roles),
       efforts: effortCatalogPayload(),
       slots: buildWorkflowSlotCatalog(),
@@ -3200,17 +3545,268 @@ export async function apply(ctx, rawConfig = {}, options = {}) {
     }
   }
 
+  function workflowPickerCatalog() {
+    return workflowList().map((workflow) => ({
+      id: workflow.id,
+      name: workflow.name,
+      nameEn: workflow.nameEn,
+      tagline: workflow.tagline,
+      taglineEn: workflow.taglineEn,
+      builtin: workflow.builtin,
+      readiness: workflowReadiness(workflow, state.roles),
+    }))
+  }
+
   function workflowFailure(statusCode, error, message) {
     return { statusCode, payload: { ok: false, plugin: PLUGIN_NAME, error, message } }
   }
 
+  function liveAgentForSession(sessionId) {
+    try {
+      const list = ctx.agents && typeof ctx.agents.list === 'function' ? ctx.agents.list() : []
+      return list.find((agent) => isOrdinaryRootAgent(agent) && sessionIdOf(agent) === sessionId) || null
+    } catch {
+      return null
+    }
+  }
+
+  /**
+   * Resolve the model that should be restored when collaboration is turned
+   * off. A selection the user made manually after the plugin took ownership
+   * is always newer than the persisted baseline; otherwise keep the stored
+   * baseline (important across host reloads).
+   */
+  function effectiveSessionBaseline(agent, entry, saved) {
+    const stored = normalizeSessionRoute((entry && entry.baseline) || (saved && saved.baseline))
+    if (!agent || !agent.model || typeof agent.model.current !== 'function') return stored
+    let current
+    try {
+      current = agent.model.current()
+    } catch {
+      return stored
+    }
+    if (!current) return stored
+    if (entry && sameRoute(current, entry.route)) return stored
+    return normalizeSessionRoute(current) || stored
+  }
+
   async function handleWorkflowAction(body) {
     const action = nonEmptyString(body && body.action)
-    if (!['apply', 'save', 'delete', 'reset', 'preview', 'set-effort', 'reset-effort'].includes(action)) {
+    if (![
+      'apply', 'save', 'delete', 'reset', 'preview',
+      'set-effort', 'reset-effort', 'set-collaboration', 'select-workflow',
+    ].includes(action)) {
       return workflowFailure(400, 'unknown-action', '未知的工作流操作。')
     }
     if (action !== 'preview') {
       try { await state.refresh() } catch (error) { log('warn', 'workflow catalog refresh failed:', readableError(error)) }
+    }
+
+    if (action === 'set-collaboration') {
+      const sessionId = nonEmptyString(body && body.sessionId)
+      if (!sessionId) return workflowFailure(400, 'missing-session-id', '缺少 sessionId，无法切换协作。')
+      if (typeof body.enabled !== 'boolean') {
+        return workflowFailure(400, 'invalid-enabled', 'enabled 必须是 true 或 false。')
+      }
+      const enabled = body.enabled
+      const liveAgent = liveAgentForSession(sessionId)
+      const liveEntry = liveAgent ? managed.get(liveAgent.id) || null : null
+      const saved = state.sessionStates[sessionId] || null
+      const workflow = (liveEntry && liveEntry.workflow) || (saved && saved.workflow) || state.activeWorkflow
+      const hasUserInput = liveEntry ? liveEntry.hasUserInput === true : Boolean(saved && saved.hasUserInput)
+      const baseline = effectiveSessionBaseline(liveAgent, liveEntry, saved)
+      const previousSessions = { ...state.sessionStates }
+
+      if (!enabled) {
+        const initial = initialWorkflowPhase(workflow, { hasUserInput })
+        const next = {
+          workflow,
+          phase: liveEntry ? liveEntry.phase : (saved ? saved.phase : initial.phase),
+          requirementsOutcome: liveEntry ? liveEntry.requirementsOutcome : (saved ? saved.requirementsOutcome : initial.requirementsOutcome),
+          hasUserInput,
+          collaboration: false,
+          ...(baseline ? { baseline } : {}),
+          updatedAt: new Date().toISOString(),
+          ...((liveEntry && liveEntry.requirementsSummary !== undefined)
+            ? { requirementsSummary: liveEntry.requirementsSummary }
+            : (saved && saved.requirementsSummary !== undefined ? { requirementsSummary: saved.requirementsSummary } : {})),
+        }
+        state.sessionStates[sessionId] = next
+        try {
+          await queuePersist()
+        } catch (error) {
+          state.sessionStates = previousSessions
+          return workflowFailure(500, 'collaboration-save-failed', `保存协作开关失败：${readableError(error)}`)
+        }
+        if (liveEntry && liveAgent) disposeManagedAgent(liveAgent, true)
+        return {
+          statusCode: 200,
+          payload: {
+            ...workflowCatalogPayload(),
+            action,
+            sessionId,
+            collaborationEnabled: false,
+            attached: false,
+            session: sessionStatusPayload(sessionId),
+          },
+        }
+      }
+
+      // Enabling collaboration attaches or resumes the Session workflow. Its
+      // manager must be ready; requirements handoff availability is handled by
+      // the normal ensureWorkflowSession fallback.
+      const managerRole = workflow ? state.roles[workflow.manager] : null
+      if (!workflow || !managerRole || !managerRole.available) {
+        return workflowFailure(409, 'workflow-not-ready', workflow
+          ? `当前工作流「${workflow.name}」的总指挥尚未就绪，暂时无法开启协作。`
+          : '当前没有可用的工作流，暂时无法开启协作。')
+      }
+      const initial = initialWorkflowPhase(workflow, { hasUserInput })
+      const next = saved
+        ? {
+            workflow: saved.workflow,
+            phase: saved.phase,
+            requirementsOutcome: saved.requirementsOutcome,
+            hasUserInput: hasUserInput || saved.hasUserInput === true,
+            ...(baseline ? { baseline } : {}),
+            ...(saved.requirementsSummary !== undefined ? { requirementsSummary: saved.requirementsSummary } : {}),
+            updatedAt: new Date().toISOString(),
+          }
+        : {
+            workflow,
+            phase: initial.phase,
+            requirementsOutcome: initial.requirementsOutcome,
+            hasUserInput,
+            ...(baseline ? { baseline } : {}),
+            updatedAt: new Date().toISOString(),
+          }
+      state.sessionStates[sessionId] = next
+      let attached = Boolean(liveEntry)
+      if (liveAgent && !liveEntry) attached = ensureWorkflowSession(liveAgent)
+      if (liveAgent && !attached) {
+        state.sessionStates = previousSessions
+        try { await queuePersist() } catch {}
+        return workflowFailure(409, 'workflow-attach-failed', '无法把工作流接入当前会话，请刷新后重试。')
+      }
+      try {
+        await queuePersist()
+      } catch (error) {
+        state.sessionStates = previousSessions
+        // ensureWorkflowSession() may already have installed the prompt/tools
+        // and selected the workflow route before this save failed. Undo that
+        // in-memory attachment too, otherwise the next poll would report an
+        // enabled Session even though the API returned an error.
+        if (liveAgent && !liveEntry && attached) {
+          try { disposeManagedAgent(liveAgent, true) } catch {}
+        }
+        try { await queuePersist() } catch {}
+        return workflowFailure(500, 'collaboration-save-failed', `保存协作开关失败：${readableError(error)}`)
+      }
+      return {
+        statusCode: 200,
+        payload: {
+          ...workflowCatalogPayload(),
+          action,
+          sessionId,
+          collaborationEnabled: true,
+          attached: Boolean(liveAgent ? managed.has(liveAgent.id) : false),
+          session: sessionStatusPayload(sessionId),
+        },
+      }
+    }
+
+    if (action === 'select-workflow') {
+      const sessionId = nonEmptyString(body && body.sessionId)
+      if (!sessionId) return workflowFailure(400, 'missing-session-id', '缺少 sessionId，无法选择工作流。')
+      const workflowId = nonEmptyString(body && body.workflowId)
+      if (!workflowId) return workflowFailure(400, 'missing-workflow-id', '缺少 workflowId。')
+      const workflow = state.workflows.get(workflowId)
+      if (!workflow) return workflowFailure(404, 'workflow-not-found', `找不到工作流：${workflowId}。`)
+      const managerRole = state.roles[workflow.manager]
+      if (!managerRole || !managerRole.available) {
+        return workflowFailure(409, 'workflow-not-ready', `工作流「${workflow.name}」的总指挥尚未就绪，无法选择。`)
+      }
+
+      const liveAgent = liveAgentForSession(sessionId)
+      const liveEntry = liveAgent ? managed.get(liveAgent.id) || null : null
+      const saved = state.sessionStates[sessionId] || null
+      const hasUserInput = liveEntry ? liveEntry.hasUserInput === true : Boolean(saved && saved.hasUserInput)
+      const currentlyEnabled = liveEntry ? true : (saved ? saved.collaboration !== false : true)
+      const sameWorkflowId = liveEntry
+        ? liveEntry.workflow.id === workflow.id
+        : Boolean(saved && saved.workflow && saved.workflow.id === workflow.id)
+      const baseline = effectiveSessionBaseline(liveAgent, liveEntry, saved)
+      const previous = {
+        activeWorkflowId: state.activeWorkflowId,
+        activeWorkflow: state.activeWorkflow,
+        sessionStates: { ...state.sessionStates },
+      }
+      state.activeWorkflowId = workflow.id
+      state.activeWorkflow = workflow
+      let resetSession = false
+      try {
+        if (!sameWorkflowId || !saved) {
+          // A different workflow starts a fresh collaboration plan for this
+          // Session: blank Sessions begin with requirements, while Sessions
+          // that already have user history continue under the new lead
+          // without asking for another requirements handoff.
+          const initial = initialWorkflowPhase(workflow, { hasUserInput })
+          state.sessionStates[sessionId] = {
+            workflow,
+            phase: initial.phase,
+            requirementsOutcome: initial.requirementsOutcome,
+            hasUserInput,
+            ...(currentlyEnabled ? {} : { collaboration: false }),
+            ...(baseline ? { baseline } : {}),
+            updatedAt: new Date().toISOString(),
+          }
+          resetSession = true
+        }
+        if (currentlyEnabled && liveAgent) {
+          let attached
+          if (liveEntry && !resetSession) {
+            attached = true
+          } else if (liveEntry) {
+            const previousBaseline = baseline
+            disposeManagedAgent(liveAgent, false)
+            attached = ensureWorkflowSession(
+              liveAgent,
+              previousBaseline ? { baseline: previousBaseline } : {},
+            )
+          } else {
+            attached = ensureWorkflowSession(liveAgent)
+          }
+          if (!attached) throw new Error('无法把所选工作流接入当前会话。')
+        }
+        await queuePersist()
+      } catch (error) {
+        state.activeWorkflowId = previous.activeWorkflowId
+        state.activeWorkflow = previous.activeWorkflow
+        state.sessionStates = previous.sessionStates
+        if (liveAgent) {
+          const currentEntry = managed.get(liveAgent.id)
+          if (currentEntry) disposeManagedAgent(liveAgent, false)
+          if (currentlyEnabled) {
+            try { ensureWorkflowSession(liveAgent) } catch {}
+          }
+        }
+        try { await queuePersist() } catch {}
+        return workflowFailure(409, 'workflow-switch-failed', `切换工作流失败：${readableError(error)}`)
+      }
+      // Other blank Sessions follow the new default. The current Session was
+      // handled explicitly above (including its preserved baseline).
+      rebindUnstartedSessions(sessionId)
+      return {
+        statusCode: 200,
+        payload: {
+          ...workflowCatalogPayload(),
+          action,
+          sessionId,
+          workflowId: workflow.id,
+          activeWorkflowId: state.activeWorkflowId,
+          session: sessionStatusPayload(sessionId),
+        },
+      }
     }
 
     if (action === 'set-effort' || action === 'reset-effort') {
@@ -3507,8 +4103,19 @@ export async function apply(ctx, rawConfig = {}, options = {}) {
     onWriteError: (error) => log('warn', 'activity log write failed:', readableError(error)),
   })
   state.activity = activity
+  // A previous host crash can leave a CLI worker running. Sweep only workers
+  // whose recorded PID, command line and creation time still match; this is a
+  // no-op when there is no such interrupted record (the normal case).
+  if ((options.cliPlatform || process.platform) === 'win32') {
+    void cleanupStaleCliWorkers(activity, { platform: options.cliPlatform || process.platform })
+      .then((reaped) => {
+        if (reaped.length) log('warn', `reaped stale CLI worker(s) from an interrupted run: ${reaped.join(', ')}`)
+      })
+      .catch((error) => log('warn', 'stale CLI worker cleanup failed:', readableError(error)))
+  }
   const activeAttempts = new Map()
   const workerDelegations = new Map()
+  const activeCliRuns = new Set()
   state.workerDelegations = workerDelegations
 
   function disposeManagedAgent(agent, restoreModel) {
@@ -3527,18 +4134,32 @@ export async function apply(ctx, rawConfig = {}, options = {}) {
     }
   }
 
+  function initialWorkflowPhase(workflow, { hasUserInput = false } = {}) {
+    if (!workflow) return { phase: 'manager', requirementsOutcome: 'none' }
+    const requirementsId = workflowRequirementsAgentId(workflow)
+    if (!workflow.requirements || !requirementsId) return { phase: 'manager', requirementsOutcome: 'none' }
+    if (hasUserInput) return { phase: 'manager', requirementsOutcome: 'completed' }
+    const requirementsRole = state.roles[requirementsId]
+    return requirementsRole && requirementsRole.available
+      ? { phase: 'requirements', requirementsOutcome: 'pending' }
+      : { phase: 'manager', requirementsOutcome: 'unavailable' }
+  }
+
   /**
    * Attach the active workflow to an ordinary root Session. A workflow with a
    * requirements phase initially routes the Session to that agent and exposes
    * only the handoff tool; confirming requirements switches the same Session
    * to the manager route and the manager prompt/tool set.
    */
-  function ensureWorkflowSession(agent) {
+  function ensureWorkflowSession(agent, options = {}) {
     if (state.disposed || !isOrdinaryRootAgent(agent)) return false
     if (managed.has(agent.id)) return true
 
     const sessionId = sessionIdOf(agent)
     const saved = state.sessionStates[sessionId]
+    // An opted-out Session is intentionally left alone even while the bundle
+    // remains enabled. Only an explicit enable action may attach it again.
+    if (saved && saved.collaboration === false) return false
     const workflow = saved ? saved.workflow : state.activeWorkflow
     if (!workflow) return false
     const requirementsId = workflowRequirementsAgentId(workflow)
@@ -3555,17 +4176,10 @@ export async function apply(ctx, rawConfig = {}, options = {}) {
       requirementsOutcome = saved.requirementsOutcome
       requirementsSummary = saved.requirementsSummary
       hasUserInput = saved.hasUserInput === true
-    } else if (workflow.requirements && requirementsId) {
-      if (requirementsRole && requirementsRole.available) {
-        phase = 'requirements'
-        requirementsOutcome = 'pending'
-      } else {
-        phase = 'manager'
-        requirementsOutcome = 'unavailable'
-      }
     } else {
-      phase = 'manager'
-      requirementsOutcome = 'none'
+      const initial = initialWorkflowPhase(workflow)
+      phase = initial.phase
+      requirementsOutcome = initial.requirementsOutcome
     }
     if (phase === 'requirements' && (!requirementsRole || !requirementsRole.available)) {
       phase = 'manager'
@@ -3591,7 +4205,14 @@ export async function apply(ctx, rawConfig = {}, options = {}) {
     // The manager route and the requirements route are both plugin-owned.
     // Anything else was chosen by the user and becomes the restoration target.
     const currentOwned = current && ownedSelections.some((selection) => sameRoute(current, selection))
-    const baseline = current && !currentOwned ? current : (fallback || current)
+    // Prefer the persisted user baseline so turning collaboration off after a
+    // host reload still restores the model the user originally chose.
+    const savedBaseline = saved ? normalizeSessionRoute(saved.baseline) : null
+    const baseline = options && Object.prototype.hasOwnProperty.call(options, 'baseline')
+      ? options.baseline
+      : current && !currentOwned
+        ? current
+        : savedBaseline || (fallback || current)
 
     const entry = {
       agentId: agent.id,
@@ -3645,12 +4266,13 @@ export async function apply(ctx, rawConfig = {}, options = {}) {
   // A blank Session can be created before the user picks a workflow. Rebind
   // those not-yet-started Sessions when the active workflow changes so a
   // subsequent "apply and start" reuses the right workflow.
-  function rebindUnstartedSessions() {
+  function rebindUnstartedSessions(skipSessionId = null) {
     if (state.disposed) return
     const list = typeof ctx.agents.list === 'function' ? ctx.agents.list() : []
     const byId = new Map(list.map((agent) => [agent.id, agent]))
     for (const [agentId, entry] of [...managed.entries()]) {
       if (entry.hasUserInput) continue
+      if (skipSessionId && entry.sessionId === skipSessionId) continue
       const agent = byId.get(agentId)
       if (!agent || !isOrdinaryRootAgent(agent)) continue
       const sessionId = entry.sessionId
@@ -3680,6 +4302,7 @@ export async function apply(ctx, rawConfig = {}, options = {}) {
     const phase = entry ? entry.phase : (saved ? saved.phase : null)
     const requirementsOutcome = entry ? entry.requirementsOutcome : (saved ? saved.requirementsOutcome : null)
     const hasUserInput = entry ? entry.hasUserInput === true : Boolean(saved && saved.hasUserInput)
+    const collaborationEnabled = entry ? true : (saved ? saved.collaboration !== false : true)
     const records = activity.list({ sessionId: trimmed, limit: 500 })
     const stage = inferWorkflowStage(workflow, phase, records)
     const running = records.some((record) => record.status === 'running')
@@ -3692,10 +4315,13 @@ export async function apply(ctx, rawConfig = {}, options = {}) {
       sessionId: trimmed,
       known: Boolean(entry || saved),
       managed: Boolean(entry),
+      collaborationEnabled,
       phase: phase || null,
       requirementsOutcome: requirementsOutcome || null,
       hasUserInput,
       workflow,
+      activeWorkflowId: state.activeWorkflowId,
+      workflows: workflowPickerCatalog(),
       agents: buildWorkflowAgentCatalog(state.roles),
       steps: stage.steps,
       step: stage.step,
@@ -3811,6 +4437,23 @@ export async function apply(ctx, rawConfig = {}, options = {}) {
       }
       return
     }
+    const sessionId = sessionIdOf(agent)
+    const saved = state.sessionStates[sessionId]
+    if (saved && saved.collaboration === false) {
+      // Keep the opt-out sticky, but remember that this ordinary conversation
+      // has started so a later quick workflow switch continues in manager mode.
+      if (!saved.hasUserInput) {
+        state.sessionStates[sessionId] = {
+          ...saved,
+          hasUserInput: true,
+          updatedAt: new Date().toISOString(),
+        }
+        void queuePersist().catch((error) => {
+          log('warn', 'could not persist opted-out session input state:', readableError(error))
+        })
+      }
+      return
+    }
     if (ensureWorkflowSession(agent)) {
       const entry = managed.get(agent.id)
       if (entry && !entry.hasUserInput) {
@@ -3843,6 +4486,10 @@ export async function apply(ctx, rawConfig = {}, options = {}) {
       ...(options.cliEnv ? { env: options.cliEnv } : {}),
       ...(options.cliPlatform ? { platform: options.cliPlatform } : {}),
       ledger: activity,
+      onRun: (run) => {
+        activeCliRuns.add(run)
+        run.result.finally(() => activeCliRuns.delete(run)).catch(() => {})
+      },
     })
     ctx.effect(
       () => ctx.subagents.registerProvider(provider),
@@ -3853,6 +4500,10 @@ export async function apply(ctx, rawConfig = {}, options = {}) {
   ctx.effect(() => () => {
     state.disposed = true
     refreshSeq += 1
+    for (const run of [...activeCliRuns]) {
+      void run.dispose().catch(() => {})
+    }
+    activeCliRuns.clear()
     for (const agent of ctx.agents.list()) {
       if (managed.has(agent.id)) disposeManagedAgent(agent, true)
     }

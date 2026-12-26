@@ -1,10 +1,12 @@
 # 多模型协作插件 `@local/chllm-sota`
 
-这是可直接安装的 DSH 完整插件（0.6.1）。`index.js` 是 Host 后端，`client.js` 是模型娘介绍页、工作流编排工作台、输入框里的协作进度小窗与「协作记录（测试版）」页，`cordis.patch.yml` 声明插件行。
+这是可直接安装的 DSH 完整插件（0.7.0）。`index.js` 是 Host 后端，`client.js` 是模型娘介绍页、工作流编排工作台、输入框里的协作进度小窗与「协作记录（测试版）」页，`cordis.patch.yml` 声明插件行。
 
 > 0.6.0：协作记录支持单条删除与清空历史（运行中保护、二次确认、重写账本并重算汇总）；输入框「多模态协作」图标改为与原生控件一致的单色线性图标（不改胶囊样式）；初始化弹窗可一键把 Kimi Code CLI / MiniMax Code CLI 安装到插件托管目录并自动接入查找路径，不改系统 PATH。
 >
 > 0.6.1：修复 Kimi reviewer 默认模型别名（`kimi-code/k3.2-flash`）；CLI 就绪判定区分“已安装”与“已登录 / 已配置模型”，Kimi 未登录时明确显示待登录；Kimi reviewer 的思考强度通过 `KIMI_MODEL_THINKING_EFFORT` 透传；工作流选择页新增「模型思考强度」面板，可按角色调档、持久保存并恢复默认。
+>
+> 0.7.0：修复 CLI 超时造成的强制中断与委派残留——默认 CLI 时限从 30 分钟提高到 60 分钟，MiniMax 在硬截止前 30 秒通过 `--timeout` 自行停止并收尾 Runtime 租约；硬超时/取消/插件停用会优先向 Windows CLI 发送 Ctrl+C 让其收尾，再回退回收进程树，同时记录 worker PID 并清理失效 Runtime 租约；输入框「多模态协作」小窗新增**会话级协作开关**（插件保持开启也可以当前会话不协作）与**快捷工作流选择**（小窗内直接切换当前会话并设为新会话默认）。
 
 ## 默认工作流：标准协作
 
@@ -16,7 +18,7 @@
 4. **独立审查**：`reviewer`（**Kimi K3.2 Flash**，Kimi Code CLI）审核实现、测试证据与风险。审核意见只会直接回到 K3.1 Pro；由总指挥分类、派给对应执行者修复并复审，直到关键问题关闭再交付。
 5. **验收交付**：K3.1 Pro 汇总产物、验证情况与未解决风险。
 
-视频生成不在默认链路中；“全栈影像”预设和自定义工作流可以启用它。已经开始的会话保留各自启动时的工作流；切换默认工作流会重新绑定尚未收到用户消息的空白会话，新会话使用新选择。
+视频生成不在默认链路中；“全栈影像”预设和自定义工作流可以启用它。已经开始的会话保留各自启动时的工作流；切换默认工作流会重新绑定尚未收到用户消息的空白会话，新会话使用新选择。输入框小窗的快捷选择是例外：它会立即切换当前会话并同时设为新会话默认，已开始的会话由新总指挥直接接管，不再重复需求确认。
 
 ## 工作流选择页
 
@@ -42,16 +44,18 @@
 
 ## 输入框里的「多模态协作」小窗
 
-DSH 输入框左下工具行（权限控制 / 可选计划控件之后）新增一个小胶囊「多模态协作 · 已开启」，注册在 `conversation.input.left` 槽位；它的数据来自只读接口 `GET /plugins/chllm-sota/session-status?sessionId=…`。组件自带所需样式（`pulseCss`，随组件挂载，离开页面也生效），不依赖工作流页面先打开。
+DSH 输入框左下工具行（权限控制 / 可选计划控件之后）新增一个小胶囊「多模态协作 · 已开启 / 未开启」，注册在 `conversation.input.left` 槽位；它的数据来自只读接口 `GET /plugins/chllm-sota/session-status?sessionId=…`。组件自带所需样式（`pulseCss`，随组件挂载，离开页面也生效），不依赖工作流页面先打开。
 
 点击后弹出进度卡（通过宿主的 `useDocumentPortal` 挂到文档体、在输入框上方展开；支持点外关闭、Escape 关闭并把焦点还给入口，关闭按钮也可用）：
 
+- **协作开关（0.7.0）**：小窗顶部是 `role="switch"` 的「协作」开关。关闭后本会话立即恢复用户原来的模型（若仍由插件托管），移除总指挥提示词、`team_delegate` 与 `confirm_requirements`；插件本身和默认工作流仍保持开启，但当前会话按普通对话继续，下一条用户消息也不会自动接回。关闭状态写入会话快照（`collaboration: false`），刷新 / 重载插件后仍保持；再开启会续接之前保存的阶段与需求确认单摘要。正在运行的步骤不会被打断，开关从下一步生效。入口胶囊和弹窗标题会同步显示「已开启 / 未开启」并使用中性色。
+- **快捷工作流（0.7.0）**：小窗内新增工作流下拉框（内置与自定义分组；未就绪的工作流带「未就绪」标记），无需先跳到完整工作流页。选择后会立即切换当前会话，并同时作为新会话默认：空白会话按所选工作流从需求澄清（若启用）或规划开始；已开始会话切到新总指挥后直接进入规划/管理，不再次要求需求确认；原用户模型仍作为关闭协作时的恢复目标。关闭协作时也可以先预选，开启后生效。保存中的开关和下拉会互斥禁用，避免重复提交；失败时显示行内错误并保留原状态。
 - **现在处于**：第 N / M 步、阶段名、阶段说明与负责模型（带模型娘小头像）。在需求阶段显示 DeepSeek V4.1 Flash；规划阶段显示 Kimi K3.1 Pro；并行实施同时显示 DeepSeek 与 MiniMax M4；独立审查显示 Kimi K3.2 Flash；最后一步是验收交付（总指挥完成收尾后显示“已完成”）。
 - **下一步**：下一个启用阶段和负责模型；**接下来**：后续还启用的 2–3 个阶段一览。
-- 状态：只有当前阶段真正有对应负责者在跑时才显示“进行中”（`stepRunning`）；若只是总指挥的根级模型调用在跑（如阶段间的整理），显示“总指挥处理中”，不会把上一位 worker 误标为进行中；最后交付完成后显示“已完成”。未接入工作流的会话显示“当前会话尚未接入”，并提示下一条消息后接入；未知会话会展示当前默认工作流首步；接口失败可重试。
+- 状态：只有当前阶段真正有对应负责者在跑时才显示“进行中”（`stepRunning`）；若只是总指挥的根级模型调用在跑（如阶段间的整理），显示“总指挥处理中”，不会把上一位 worker 误标为进行中；最后交付完成后显示“已完成”。未接入工作流的会话显示“当前会话尚未接入”，并提示下一条消息后接入；已关闭协作的会话显示「协作已关闭」说明，不显示进度卡；未知会话会展示当前默认工作流首步；接口失败可重试。
 - 数据会在弹窗打开时立刻读取，并在打开期间每 3 秒自动刷新；弹窗底部明确标注“按工作流与最近记录推断 · 3 秒刷新”。阶段判定：`phase=requirements` 是需求澄清；`phase=manager` 且还没有本会话的 `delegation` / `cli_call` 记录时为规划管理；之后按最新一条 worker 记录推断到并行实施 / 独立审查 / 视频。若 `nextStep=deliver` 且最后一批 worker 都已完成，之后又出现新的根级 `commander` `model_call`，推进到验收交付；该调用完成且没有 running 记录时 `completed=true`（显示“已完成”）。没有收尾信号时保留最后已到达的 worker 阶段，不臆测已验收。
-- 弹窗底部「打开工作流选择」通过 `layout.selectPanel('chllm-sota')` 切到工作流编排页；`apply` 注册了 `conversation.input.left` 列表项（id `chllm-sota-pulse`，order 20）。该 slot 在 `InputBar` 的权限/计划 `.modes` 之后（它没有更靠前的独立 slot），所以现实顺序是“完全权限 → 计划控件（如显示）→ 多模态协作小窗”。
-- 0.6.0 图标：入口与弹窗标题统一改用 `ICONS.pulse` 的 `currentColor` 多节点汇聚线性图标（15px，与相邻原生线框控件同风格），去掉紫色渐变底、圆形底和投影；入口胶囊的底色、边框、“已开启”状态与弹窗布局均未改动。
+- 弹窗底部「打开完整工作流页」通过 `layout.selectPanel('chllm-sota')` 切到工作流编排页（复杂编排 / 思考强度仍在那里）；`apply` 注册了 `conversation.input.left` 列表项（id `chllm-sota-pulse`，order 20）。该 slot 在 `InputBar` 的权限/计划 `.modes` 之后（它没有更靠前的独立 slot），所以现实顺序是“完全权限 → 计划控件（如显示）→ 多模态协作小窗”。
+- 0.6.0 图标：入口与弹窗标题统一改用 `ICONS.pulse` 的 `currentColor` 多节点汇聚线性图标（15px，与相邻原生线框控件同风格），去掉紫色渐变底、圆形底和投影；0.7.0 在此基础上加入关闭态中性色、开关与快捷工作流控件。
 
 ## 协作记录（测试版）
 
@@ -68,7 +72,7 @@ DSH 输入框左下工具行（权限控制 / 可选计划控件之后）新增�
 
 新增组件：`ActivityView`、`activityFormat*`、`createActivityDemoPayload`、`activityMatchesFilters`；新增常量 `RECORDS_URL`；`openActivityStudio(sessionId)` 与 `ComposerPulse` 的 `openActivityStudio` 可选 prop。额外用本地 Host + Edge 自动化验证了筛选、展开、演示、从弹窗进入按会话过滤、英文与暗色；0.6.0 还验证了运行中录制保护、取消 / Escape、单条删除、清空历史、重载保留与统计重算。
 
-## 环境监测、CLI 发现、模型别名匹配与自动安装（0.5.1 → 0.6.1）
+## 环境监测、CLI 发现、模型别名匹配、超时与协作开关（0.5.1 → 0.7.0）
 
 **为什么“Kimi API 已配置 / 桌面客户端已安装”仍可能显示未就绪？**
 
@@ -106,6 +110,17 @@ DSH 输入框左下工具行（权限控制 / 可选计划控件之后）新增�
 - **强度调节 API**：`POST /plugins/chllm-sota/workflows` 新增 `{ action: "set-effort", roleId, effort }` 与 `{ action: "reset-effort" }`。`effort` 需在该角色允许列表内；传 `null` / `"default"` 或设回默认值会移除单项覆盖。成功返回完整工作流目录（含 `efforts`、`agents[].reasoningEffort`）；变更写入 `effortOverrides`，已挂载且仍由插件托管模型选择的会话会同步到下一次请求；已由用户手动换过模型的会话不被覆盖。
 - **可选档位**：commander / reviewer → `low` / `high` / `max`；executor → `low` / `medium` / `high` / `max`；designer / video → `low` / `medium` / `high` / `xhigh` / `max`。默认值为总指挥 `max`、其余 `high`。
 
+### 0.7.0：CLI 超时收尾、进程回收与协作开关
+
+对照《芙莉莲》任务的 `TASK_REPORT.md`，此前的 1800 秒超时有三处缺陷：默认时限偏短；Windows 直接 `taskkill /F` 不给 MiniMax CLI 机会收尾 Runtime；插件停用时没有主动收尾活跃 CLI。本版修改：
+
+- **更长的默认时限**：CLI 默认时限从 30 分钟提高到 **60 分钟**；仍可用 `config.roles.<id>.timeoutMs` 按角色覆盖。超时后不会再静默留下可继续写入文件的 worker。
+- **MiniMax 先自行收尾**：`mcode exec` 会收到 `--timeout <timeoutMs - 30s>`（默认 `3570s`；30 秒留给 Runtime 收尾）。到达内置时限后 mcode 自行中止并返回 `status: "timeout"`（退出码 6）；`parseMinimaxJsonOutput` 把它标记为 `timedOut`，`runCliAgent` 记录 `failed` + `finishReason: "timeout"`，保留 usage 与 model，并给出「MiniMax CLI 执行超时…已按内置超时自行停止并退出」诊断。真实 0.9.2 CLI 验证：45 秒上限会传 `--timeout 15s`，约 21 秒内自行退出，记录中保留 19,702 token 用量。
+- **硬截止 / 取消 / 停用先礼后兵**：Windows 下先运行 `scripts/console-signal.ps1`，仅当目标控制台的进程列表都属于该 CLI 进程树（不与宿主或无关进程共享）时发送 `CTRL_C_EVENT`；mcode 收到后输出 `cancelled`、收尾并退出，10 秒宽限后才回退 `taskkill /pid <pid> /t /f`。POSIX 使用独立进程组 `SIGTERM`，5 秒后 `SIGKILL`。`dispose()` 会等到子进程 `close` 才结束；插件 effect 清理会逐个 `dispose()` 当前活跃的 CLI 运行。
+- **可追踪的 worker 与租约**：`cli_call` 记录新增 `workerPid`、`timeoutMs`，超时/取消仍有诊断；MiniMax 启动前会快照 `runtime-owner-leases/*.owner`，结束后只删除本次新增且 owner PID 已死亡的租约（旧租约和活进程租约不动）。插件下次启动时还会检查上次被记为 `interrupted` 的 `cli_call`，仅在 PID 仍存活且命令行 / 创建时间与记录匹配时回收遗留 worker（防 PID 复用误杀）。真实 0.9.2 验证：45 秒上限的内置超时、12 秒硬超时（Ctrl+C 后取消）、abort 与 dispose（各约 7 秒时触发）四条路径均无新增 owner 租约、无 mcode 残留、renderer 数量不变；后两条的 `workerPid` 已写入记录，退出记录为 `cancelled`。
+- **小窗新能力**：会话级协作开关与快捷工作流选择，详见上文「输入框里的『多模态协作』小窗」与 [backend/README.md](../backend/README.md) 的 API 说明。用户原始模型基线 `baseline` 写入会话快照，协作保持开启时重载主机后再关闭也能恢复原模型；用户在协作关闭后或协作期间手动换成的新模型会更新为最新基线（不会被旧快照覆盖）。开启保存失败会回滚提示词 / 工具 / 模型，不会“接口报错但界面又跳回开启”。
+- **界面验证**：本地 Host + Edge 无头 E2E 覆盖初始开启状态、键盘 Enter 关闭、刷新后仍关闭、关闭时预选「直接开工」、重新开启、切换回「标准协作」、Escape 关闭，以及英文暗色布局；动作期间控件用 `aria-disabled` 而非 `disabled`，键盘焦点在开关和下拉上均保持，控制台异常为 0。
+
 ## 简介、作者的话与配图
 
 - 简介文案更新为新的默认流程：DeepSeek V4.1 Flash 需求澄清 → K3.1 Pro 规划管理 → DeepSeek 后端 / MiniMax M4 前端并行 → K3.2 独立审核；并提示可从「工作流选择」自由编排。
@@ -132,10 +147,10 @@ DSH 输入框左下工具行（权限控制 / 可选计划控件之后）新增�
 4. 打开“工作流选择”：保持默认的“标准协作”，或选择/编排自己的团队；点“应用并新建对话”或直接到 DSH 新建会话。
 5. 第一轮先用 DeepSeek 确认需求。需求明确后，DeepSeek 调 `confirm_requirements` 交棒给 K3.1 Pro；之后 K3.1 Pro 会按工作流规划、并行派发、审核与验收。
 
-角色路由默认从 DSH 模型目录与本机 PATH/常见 CLI 安装目录自动发现。需要自定义 CLI 模型或权限时，在插件行 `config.roles` 中设置 `cliModel` / `cliPermission` / `cliPromptMode` / `reasoningEffort` / `timeoutMs`；模型路由可用 `provider/model/reasoningEffort` 覆盖。当前 UI 的工作流编排只使用已有五个 Agent，不会凭空创建新的 provider 或 CLI 命令。
+角色路由默认从 DSH 模型目录与本机 PATH/常见 CLI 安装目录自动发现。需要自定义 CLI 模型或权限时，在插件行 `config.roles` 中设置 `cliModel` / `cliPermission` / `cliPromptMode` / `reasoningEffort` / `timeoutMs`（默认 60 分钟，MiniMax 会提前 30 秒自行收尾）；模型路由可用 `provider/model/reasoningEffort` 覆盖。当前 UI 的工作流编排只使用已有五个 Agent，不会凭空创建新的 provider 或 CLI 命令。
 
 ## 素材与开发
 
 - 原始素材在 `photo/`，只读；`scripts/make-assets.ps1` 生成 `assets/`，`scripts/inline-assets.mjs` 将图片内联到 `client.js` 的 ASSETS 块。
 - Host 后端不依赖额外 npm 包，也不需要构建；通过本地目录 `link:` 安装后，DSH HMR 可热重载修改。
-- 后端逻辑测试位于 [backend/test/plugin.test.mjs](../backend/test/plugin.test.mjs)，技术路线和配置说明见 [backend/README.md](../backend/README.md)。当前 `node backend/test/plugin.test.mjs` 覆盖 41 项测试（含模型别名匹配、CLI 标准目录发现与登录 / 模型就绪判定、活动记录与输入框状态接口、账本删除 / 清空历史、CLI 安装任务进度与目标选择、思考强度 API / 持久化 / 会话同步 / reviewer env 透传）。
+- 后端逻辑测试位于 [backend/test/plugin.test.mjs](../backend/test/plugin.test.mjs)，技术路线和配置说明见 [backend/README.md](../backend/README.md)。当前 `node backend/test/plugin.test.mjs` 覆盖 53 项测试（含模型别名匹配、CLI 标准目录发现与登录 / 模型就绪判定、活动记录与输入框状态接口、账本删除 / 清空历史、CLI 安装任务进度与目标选择、思考强度 API / 持久化 / 会话同步 / reviewer env 透传、CLI 协作超时与进程回收、owner 租约清理、崩溃遗留 worker 校验回收，以及会话级协作开关 / 基线持久化 / 手动换模型 / 失败回滚与快捷工作流切换）。
