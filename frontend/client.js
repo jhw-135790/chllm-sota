@@ -53,7 +53,7 @@ window.__ModuleLoader__.load({
         brandTitle: "模型娘",
         brandSub: "多模型协作",
         intro: "简介",
-        introPlaceholder: "默认由 DeepSeek V4.1 Flash 先与你澄清需求，Kimi K3.1 Pro 接手规划管理；后端由 DeepSeek、前端由 MiniMax M4 并行推进，Kimi K3.2 Flash 独立审核并直接反馈总指挥。想换一种搭配？打开「工作流选择」即可自由编排。千问生图继续由已安装的 dsh-image-gen 调用。",
+        introPlaceholder: "默认的「标准协作」由 DeepSeek V4.1 Flash 先澄清需求，Kimi K3.1 Pro 规划管理；DeepSeek 做后端、MiniMax M4 做前端并行推进，再由 DeepSeek V4.1 Flash 独立审查并直接反馈总指挥。还有「DeepSeek 主理」「视频生成」「MiniMax 主导」三个内置工作流，也可在「工作流选择」里自由编排。千问生图继续由已安装的 dsh-image-gen 调用。",
         navHint: "正在读取配置…",
         navLoading: "正在读取配置…",
         navOnline: "分工模式已开启",
@@ -103,9 +103,9 @@ window.__ModuleLoader__.load({
         initInstallIncompleteHint: "CLI 已安装但尚未就绪；可先按下方提示登录，或重新下载修复（不会修改系统 PATH）。",
         initMissingNote: "还有项目未就绪；下方区分桌面客户端、工作流 CLI 与 DSH 模型路由，并给出安装或修复提示。",
         initReadyNote: "桌面客户端、工作流 CLI 与 DSH 模型路由均已就绪。",
-        initLayersNote: "桌面客户端供手动使用；工作流里的 Kimi K3.2 审核与 MiniMax 前端 / 视频调用的是命令行 Agent。两者是两套入口，客户端已安装不等于 CLI 就绪。",
+        initLayersNote: "桌面客户端供手动使用；工作流里的 MiniMax 前端 / 视频（以及自定义工作流可选的 Kimi K3.2 审核）调用的是命令行 Agent。两者是两套入口，客户端已安装不等于 CLI 就绪。",
         initSectionClients: "桌面客户端",
-        initSectionCli: "工作流 CLI（执行审核 / 前端 / 视频）",
+        initSectionCli: "工作流 CLI（执行前端 / 视频，及可选的 Kimi 审核）",
         initSectionModels: "DSH 模型路由",
         initModelSectionHint: "自动兼容供应商前缀、分隔符与模型显示名差异。",
         initCliLocation: "位置：{path}",
@@ -160,7 +160,7 @@ window.__ModuleLoader__.load({
         brandTitle: "Model Girls",
         brandSub: "Multi-model collaboration",
         intro: "Intro",
-        introPlaceholder: "By default, DeepSeek V4.1 Flash clarifies requirements with you first, then Kimi K3.1 Pro takes over planning and coordination. DeepSeek builds the backend while MiniMax M4 builds the frontend in parallel, and Kimi K3.2 Flash reviews independently, reporting straight to the lead. Want a different lineup? Open Workflow studio to compose your own. Qwen image generation still runs through the installed dsh-image-gen.",
+        introPlaceholder: "In the default Standard collaboration, DeepSeek V4.1 Flash clarifies requirements first, Kimi K3.1 Pro plans and coordinates, DeepSeek builds the backend while MiniMax M4 builds the frontend in parallel, and DeepSeek V4.1 Flash reviews independently and reports straight to the lead. Three more built-in workflows are available: DeepSeek-led, Video production and MiniMax-led; you can also compose your own in Workflow studio. Qwen image generation still runs through the installed dsh-image-gen.",
         navHint: "Loading configuration…",
         navLoading: "Loading configuration…",
         navOnline: "Collaboration mode is on",
@@ -210,9 +210,9 @@ window.__ModuleLoader__.load({
         initInstallIncompleteHint: "The CLIs are installed but not ready yet. Follow the sign-in step below, or reinstall to repair them; system PATH is unchanged.",
         initMissingNote: "Some items are not ready. The diagnostics below separate desktop clients, workflow CLIs, and DSH model routes, with next steps.",
         initReadyNote: "Desktop clients, workflow CLIs, and DSH model routes are all ready.",
-        initLayersNote: "Desktop apps are for interactive use; workflow review and MiniMax frontend/video run through separate CLI agents. An installed client does not make the CLI available.",
+        initLayersNote: "Desktop apps are for interactive use; MiniMax frontend/video (plus the optional Kimi K3.2 reviewer in custom workflows) run through separate CLI agents. An installed client does not make the CLI available.",
         initSectionClients: "Desktop clients",
-        initSectionCli: "Workflow CLIs (review / frontend / video)",
+        initSectionCli: "Workflow CLIs (frontend / video, plus optional Kimi review)",
         initSectionModels: "DSH model routes",
         initModelSectionHint: "Matches tolerate vendor prefixes, separators, and display-name differences.",
         initCliLocation: "Found at {path}",
@@ -270,7 +270,7 @@ window.__ModuleLoader__.load({
         "workflow.sub": "自由编排你的 AI 团队",
         "workflow.kicker": "WORKFLOW STUDIO",
         "workflow.heroTitle": "让合适的模型，站到合适的位置。",
-        "workflow.heroIntro": "从默认的「标准协作」开始，也可以拆开重排。你定义角色、模型与节奏，总指挥负责让整个团队协同运转。",
+        "workflow.heroIntro": "从默认的「标准协作」开始，也可以选择「DeepSeek 主理」「视频生成」「MiniMax 主导」，或拆开重排。你定义角色、模型与节奏，团队负责协同运转。",
         "workflow.activeNow": "当前默认",
         "workflow.activeHint": "新会话将使用它开场",
         "workflow.loading": "正在载入工作流…",
@@ -312,7 +312,7 @@ window.__ModuleLoader__.load({
         "workflow.scopeNote": "切换工作流会作用于还没开始的新会话；已经开始的项目会保留它们原来的工作组。",
         "workflow.effortTitle": "模型思考强度",
         "workflow.effortDesc": "按角色调整推理档位，修改会立即保存并用于后续调用；不同模型的可选档位不同。",
-        "workflow.effortHint": "总指挥 / 执行者走 DSH 原生 reasoningEffort；审核经 KIMI_MODEL_THINKING_EFFORT 传入 Kimi CLI；前端 / 视频经 mcode --effort 传入。正在执行的请求不会被中断，下一次请求或新派发使用新档位。",
+        "workflow.effortHint": "DSH 原生角色（总指挥、执行主持、执行者）走 reasoningEffort；MiniMax 前端、视频与 MiniMax 主导规划经 mcode --effort 传入；Kimi CLI 审核或主导规划经 KIMI_MODEL_THINKING_EFFORT 传入。正在执行的请求不会被中断，下一次请求或新派发使用新档位。",
         "workflow.effortUpdated": "已把 {model} 的思考强度设为 {effort}。",
         "workflow.effortReset": "恢复默认强度",
         "workflow.effortResetDone": "已恢复全部默认思考强度。",
@@ -344,16 +344,21 @@ window.__ModuleLoader__.load({
         "workflow.stagePlanning": "规划与管理",
         "workflow.stageBuild": "并行实施",
         "workflow.stageBuildSeq": "分步实施",
+        "workflow.stageBuildSolo": "生成与实施",
         "workflow.stageReview": "独立审查",
         "workflow.stageVideo": "视频生成",
         "workflow.stageDescRequirements": "先和用户把需求聊清楚，确认后交接给总指挥。",
         "workflow.stageDescRequirementsOff": "跳过独立的需求澄清；总指挥会按需要自行确认。",
         "workflow.stageDescPlanning": "拆解任务、制定计划、收发任务，并对最终交付负责。",
+        "workflow.stageDescPlanningCli": "CLI 总指挥主导规划与拆解任务；DSH 执行主持承接规划、组织生成并完成验收。",
+        "workflow.stageBuildOff": "未安排实现阶段",
+        "workflow.stageDescBuildOff": "当前没有启用后端或前端实现；其余阶段照常安排。",
         "workflow.stageDescBuild": "总指挥在同一轮里，把前端与后端任务一起发出去。",
         "workflow.stageDescBuildSeq": "前后端任务按依赖顺序逐个安排。",
+        "workflow.stageDescBuildSolo": "按规划逐个完成已启用的实现任务。",
         "workflow.stageDescReview": "独立审查实现、测试证据与风险，意见直接回到总指挥。",
         "workflow.stageDescReviewOff": "未启用独立审查；交付前由总指挥自行检查。",
-        "workflow.stageDescVideo": "可选的视频生成与动效产出。",
+        "workflow.stageDescVideo": "MiniMax 具体制作并产出视频，交付前核对成片与验收要点。",
         "workflow.stageDescVideoOff": "未启用视频生成。",
         "workflow.handoffHint": "用户确认后交接给总指挥",
         "workflow.parallel": "前后端同时开工",
@@ -378,6 +383,12 @@ window.__ModuleLoader__.load({
         "workflow.promptDesc": "后端实际发给模型的系统指令，会随可用性刷新。",
         "workflow.promptRequirementsTab": "需求澄清阶段",
         "workflow.promptLeadTab": "总指挥阶段",
+        "workflow.promptHostTab": "执行主持阶段",
+        "workflow.cliLeadNote": "{lead} 主导规划，{host} 作为执行主持按规划委派生成并验收。",
+        "workflow.cliLeadRoleDesc": "主导项目规划、任务拆解与验收标准，通过 CLI Agent 输出规划，由 DSH 执行主持承接落地。",
+        "workflow.executionHostMissing": "执行主持未就绪",
+        "workflow.selfClearedNotice": "已清空不兼容的“总指挥兼任”槽位：{slots}；请重新指派或保持未启用。",
+        "workflow.copyClearedNotice": "总指挥已更换，旧简介与团队说明已清空，请按新分工改写名称与说明。",
         "workflow.promptLoading": "正在生成提示词…",
         "workflow.promptUnavailable": "暂无提示词预览。",
         "workflow.unsavedTitle": "放弃未保存的修改？",
@@ -397,7 +408,7 @@ window.__ModuleLoader__.load({
         "workflow.sub": "Compose your AI team",
         "workflow.kicker": "WORKFLOW STUDIO",
         "workflow.heroTitle": "Put every model in the right seat.",
-        "workflow.heroIntro": "Start from the default Standard collaboration or remix it. You set the roles, models, and rhythm; the lead keeps the team in sync.",
+        "workflow.heroIntro": "Start from the default Standard collaboration, pick DeepSeek-led, Video production or MiniMax-led, or remix the team. You set the roles, models, and rhythm; the team keeps the work in sync.",
         "workflow.activeNow": "Active default",
         "workflow.activeHint": "New sessions start with this workflow",
         "workflow.loading": "Loading workflows…",
@@ -439,7 +450,7 @@ window.__ModuleLoader__.load({
         "workflow.scopeNote": "Switching applies to new sessions that have not started; sessions already underway keep their workflow.",
         "workflow.effortTitle": "Model reasoning effort",
         "workflow.effortDesc": "Tune reasoning strength per agent. Changes save immediately and apply to subsequent calls; available levels depend on the model.",
-        "workflow.effortHint": "Commander / executor use native DSH reasoningEffort; reviewer passes KIMI_MODEL_THINKING_EFFORT to Kimi CLI; frontend / video pass mcode --effort. In-flight requests are not interrupted; the next request or dispatch uses the new level.",
+        "workflow.effortHint": "DSH-native roles (lead, execution host, executor) use reasoningEffort; MiniMax frontend, video and MiniMax-led planning get mcode --effort; a Kimi CLI reviewer or Kimi-led planning gets KIMI_MODEL_THINKING_EFFORT. In-flight requests are not interrupted; the next request or dispatch uses the new level.",
         "workflow.effortUpdated": "Set {model} reasoning effort to {effort}.",
         "workflow.effortReset": "Reset to defaults",
         "workflow.effortResetDone": "All reasoning efforts reset to defaults.",
@@ -471,16 +482,21 @@ window.__ModuleLoader__.load({
         "workflow.stagePlanning": "Plan & lead",
         "workflow.stageBuild": "Build in parallel",
         "workflow.stageBuildSeq": "Build in sequence",
+        "workflow.stageBuildSolo": "Generate & implement",
         "workflow.stageReview": "Independent review",
         "workflow.stageVideo": "Video",
         "workflow.stageDescRequirements": "Clarify requirements with the user, then hand over to the lead.",
         "workflow.stageDescRequirementsOff": "No separate requirements phase; the lead checks requirements as needed.",
         "workflow.stageDescPlanning": "Break down the work, plan, dispatch tasks, and own final delivery.",
+        "workflow.stageDescPlanningCli": "The CLI lead plans and breaks down the work; a DSH execution host carries it out, dispatches generation, and accepts delivery.",
+        "workflow.stageBuildOff": "No implementation phase",
+        "workflow.stageDescBuildOff": "No backend or frontend implementation is enabled; other phases still run as usual.",
         "workflow.stageDescBuild": "The lead launches frontend and backend tasks in the same round.",
         "workflow.stageDescBuildSeq": "Frontend and backend tasks are scheduled in dependency order.",
+        "workflow.stageDescBuildSolo": "Work through the enabled implementation tasks in plan order.",
         "workflow.stageDescReview": "Independent review of implementation, tests, and risks; findings go straight to the lead.",
         "workflow.stageDescReviewOff": "No separate reviewer; the lead checks the result before delivery.",
-        "workflow.stageDescVideo": "Optional video and motion deliverables.",
+        "workflow.stageDescVideo": "MiniMax produces the video; check the final cut against the acceptance criteria before delivery.",
         "workflow.stageDescVideoOff": "Video generation is off.",
         "workflow.handoffHint": "Hands off to the lead after user confirmation",
         "workflow.parallel": "Frontend & backend together",
@@ -505,6 +521,12 @@ window.__ModuleLoader__.load({
         "workflow.promptDesc": "The real system instructions sent to the models, refreshed with availability.",
         "workflow.promptRequirementsTab": "Requirements phase",
         "workflow.promptLeadTab": "Lead phase",
+        "workflow.promptHostTab": "Execution host phase",
+        "workflow.cliLeadNote": "{lead} leads planning; {host} hosts execution, delegates generation, and accepts delivery.",
+        "workflow.cliLeadRoleDesc": "Owns planning, task breakdown, and acceptance criteria; produces the plan through a CLI Agent for a DSH execution host to carry out.",
+        "workflow.executionHostMissing": "Execution host not ready",
+        "workflow.selfClearedNotice": "Cleared incompatible “handled by the lead” slots: {slots}. Assign them again or leave them off.",
+        "workflow.copyClearedNotice": "The lead changed, so the old tagline and team notes were cleared. Rewrite the name and notes for the new split.",
         "workflow.promptLoading": "Generating prompt…",
         "workflow.promptUnavailable": "No prompt preview yet.",
         "workflow.unsavedTitle": "Discard unsaved changes?",
@@ -527,6 +549,7 @@ window.__ModuleLoader__.load({
       "pulse.completed": "已完成",
       "pulse.current": "现在处于",
       "pulse.descDeliver": "总指挥汇总交付物、验证情况与风险，完成验收。",
+      "pulse.descDeliverHost": "执行主持汇总交付物、验证情况与风险，完成验收并交付。",
       "pulse.enabled": "已开启",
       "pulse.hint": "查看当前协作进展",
       "pulse.idleBody": "发送第一条消息后，会按当前工作流开始协作。",
@@ -535,6 +558,7 @@ window.__ModuleLoader__.load({
       "pulse.loadError": "协作进度暂时读取不到",
       "pulse.loading": "正在读取协作进度…",
       "pulse.leadWorking": "总指挥处理中",
+      "pulse.leadWorkingHost": "执行主持处理中",
       "pulse.next": "下一步",
       "pulse.noNext": "已是最后一步，完成验收与交付。",
       "pulse.doneBody": "本次协作已完成验收交付。",
@@ -560,8 +584,8 @@ window.__ModuleLoader__.load({
       "pulse.disabledNotice": "协作已关闭，当前会话将按普通对话继续（已在进行的工作不会中断）。",
       "pulse.workflowPickerLabel": "切换工作流",
       "pulse.workflowPickerAria": "为当前会话选择工作流",
-      "pulse.workflowSwitchHint": "选择后立即切换当前会话，并作为新会话默认。",
-      "pulse.workflowSwitched": "已切换到「{name}」，下一步生效。",
+      "pulse.workflowSwitchHint": "选择后切换当前会话并设为新会话默认；从下一轮起执行，正在跑的工作不中断。",
+      "pulse.workflowSwitched": "已切换到「{name}」并设为新会话默认；当前会话从下一轮起按新工作流执行。",
       "pulse.workflowSelectedOff": "已选择「{name}」；开启协作后生效。",
       "pulse.workflowNotReady": "未就绪",
       "pulse.workflowBuiltin": "内置工作流",
@@ -583,6 +607,7 @@ window.__ModuleLoader__.load({
       "pulse.completed": "Completed",
       "pulse.current": "Now at",
       "pulse.descDeliver": "The lead consolidates deliverables, verification, and risks for final acceptance.",
+      "pulse.descDeliverHost": "The execution host consolidates deliverables, verification, and risks for final acceptance and delivery.",
       "pulse.enabled": "Enabled",
       "pulse.hint": "View live collaboration progress",
       "pulse.idleBody": "After your first message, collaboration starts with the active workflow.",
@@ -591,6 +616,7 @@ window.__ModuleLoader__.load({
       "pulse.loadError": "Collaboration progress is unavailable",
       "pulse.loading": "Reading collaboration progress…",
       "pulse.leadWorking": "Lead working",
+      "pulse.leadWorkingHost": "Execution host working",
       "pulse.next": "Next up",
       "pulse.noNext": "Final step — wrap up and deliver.",
       "pulse.doneBody": "This collaboration has completed delivery.",
@@ -616,8 +642,8 @@ window.__ModuleLoader__.load({
       "pulse.disabledNotice": "Collaboration is off. This session continues as a normal chat; work already in flight is not interrupted.",
       "pulse.workflowPickerLabel": "Switch workflow",
       "pulse.workflowPickerAria": "Choose a workflow for this session",
-      "pulse.workflowSwitchHint": "Switches this session now and becomes the default for new chats.",
-      "pulse.workflowSwitched": "Switched to “{name}”. It applies from the next step.",
+      "pulse.workflowSwitchHint": "Switches this session and makes it the default for new chats; applies from the next turn without interrupting running work.",
+      "pulse.workflowSwitched": "Switched to “{name}” and set it as the new-chat default. This session follows it from the next turn.",
       "pulse.workflowSelectedOff": "Selected “{name}”. It takes effect when collaboration is turned on.",
       "pulse.workflowNotReady": "Not ready",
       "pulse.workflowBuiltin": "Built-in workflows",
@@ -706,6 +732,7 @@ window.__ModuleLoader__.load({
       "activity.kind.cli_call": "CLI 调用",
       "activity.kind.delegation": "委派任务",
       "activity.role.commander": "总指挥",
+      "activity.role.manager": "规划主导",
       "activity.role.executor": "执行者",
       "activity.role.reviewer": "独立审查",
       "activity.role.designer": "前端",
@@ -807,6 +834,7 @@ window.__ModuleLoader__.load({
       "activity.kind.cli_call": "CLI call",
       "activity.kind.delegation": "Delegation",
       "activity.role.commander": "Lead",
+      "activity.role.manager": "Planning lead",
       "activity.role.executor": "Executor",
       "activity.role.reviewer": "Reviewer",
       "activity.role.designer": "Frontend",
@@ -6990,7 +7018,12 @@ window.__ModuleLoader__.load({
       return english && workflow.builtin ? workflow.descriptionEn || workflow.description : workflow.description;
     }
 
-    function wfUsedAgentIds(workflow) {
+    function wfAgentName(agent, english) {
+      if (!agent) return "";
+      return english ? (agent.nameEn || agent.name || agent.id || "") : (agent.name || agent.id || "");
+    }
+
+    function wfUsedAgentIds(workflow, agentsById) {
       const ids = [];
       const add = (id) => {
         if (id && id !== "self" && !ids.includes(id)) ids.push(id);
@@ -7002,7 +7035,33 @@ window.__ModuleLoader__.load({
         if (workflow[slot] === "self") add(workflow.manager);
         else add(workflow[slot]);
       }
+      if (agentsById) {
+        const managerAgent = agentsById[workflow.manager] || null;
+        if (managerAgent && managerAgent.kind === "cli") {
+          const host = wfExecutionHost(workflow, agentsById);
+          if (host) add(host.id);
+        }
+      }
       return ids;
+    }
+
+    function wfExecutionHost(workflow, agentsById) {
+      if (!workflow) return null;
+      const manager = agentsById[workflow.manager] || null;
+      if (!manager || manager.kind !== "cli") return manager;
+      const assigned = [];
+      const add = (id) => {
+        if (id && id !== "self" && !assigned.includes(id)) assigned.push(id);
+      };
+      for (const slot of ["backend", "frontend", "reviewer", "video", "requirements"]) add(workflow[slot]);
+      const assignedDsh = assigned.filter((id) => agentsById[id] && agentsById[id].kind === "dsh");
+      if (assignedDsh.length) {
+        const hostId = assignedDsh.find((id) => agentsById[id].available) || assignedDsh[0];
+        return agentsById[hostId];
+      }
+      const fallbackIds = [...new Set(["executor", "commander", ...Object.keys(agentsById)])];
+      const dsh = fallbackIds.map((id) => agentsById[id]).filter((agent) => agent && agent.kind === "dsh");
+      return dsh.find((agent) => agent.available) || dsh[0] || null;
     }
 
     function wfLocalReadiness(workflow, agentsById) {
@@ -7020,6 +7079,17 @@ window.__ModuleLoader__.load({
         }
       };
       check("manager", workflow.manager);
+      const managerAgent = agentsById[workflow.manager] || null;
+      if (managerAgent && managerAgent.kind === "cli") {
+        const host = wfExecutionHost(workflow, agentsById);
+        if (!host || !host.available) {
+          issues.push({
+            slot: "host",
+            agentId: host ? host.id : "executor",
+            reason: host && host.reason ? host.reason : "CLI-led planning needs a ready DSH-native execution host."
+          });
+        }
+      }
       if (workflow.requirements) {
         const requirementsId = workflow.requirements === "self" ? workflow.manager : workflow.requirements;
         if (requirementsId !== workflow.manager) check("requirements", requirementsId);
@@ -7139,16 +7209,17 @@ window.__ModuleLoader__.load({
       const value = workflow[slot.id];
       const normalizedValue = value === "self" ? "self" : value || "";
       const managerAgent = agentMap[workflow.manager] || null;
+      const managerIsCli = Boolean(managerAgent && managerAgent.kind === "cli");
       const currentAgent = value === "self" ? managerAgent : value ? agentMap[value] : null;
       const currentLabel = value === "self"
         ? tx("workflow.self")
         : value
-          ? currentAgent ? currentAgent.name : value
+          ? currentAgent ? wfAgentName(currentAgent, english) : value
           : tx("workflow.off");
       const currentUnavailable = Boolean(value && value !== "self" && currentAgent && !currentAgent.available);
       const allowedAgents = agents.filter((agent) => !(slot.nativeOnly) || agent.native);
       const options = [];
-      if (slot.allowSelf) {
+      if (slot.allowSelf && !managerIsCli) {
         options.push({
           value: "self",
           agent: managerAgent,
@@ -7162,8 +7233,10 @@ window.__ModuleLoader__.load({
         options.push({
           value: agent.id,
           agent,
-          label: agent.name,
-          sub: english ? agent.descriptionEn || agent.description : agent.description,
+          label: wfAgentName(agent, english),
+          sub: slot.id === "manager" && agent.kind === "cli"
+            ? tx("workflow.cliLeadRoleDesc")
+            : english ? agent.descriptionEn || agent.description : agent.description,
           kind: agent.kind,
           available: agent.available
         });
@@ -7254,8 +7327,12 @@ window.__ModuleLoader__.load({
         sub = managerAgent ? managerAgent.name : "";
       } else if (value) {
         agent = agentMap[value] || null;
-        label = agent ? agent.name : value;
-        sub = agent ? (english ? agent.descriptionEn || agent.description : agent.description) : "";
+        label = agent ? wfAgentName(agent, english) : value;
+        sub = agent
+          ? (slot.id === "manager" && agent.kind === "cli"
+              ? tx("workflow.cliLeadRoleDesc")
+              : english ? agent.descriptionEn || agent.description : agent.description)
+          : "";
       } else {
         label = tx("workflow.off");
         sub = tx("workflow.offHint");
@@ -7417,10 +7494,11 @@ window.__ModuleLoader__.load({
       const viewWorkflow = selectedWorkflow || activeWorkflow || workflows[0] || null;
       const focusWorkflow = editing ? draft : viewWorkflow;
       const focusReadiness = focusWorkflow ? wfLocalReadiness(focusWorkflow, agentsById) : null;
+      const leadNotReady = Boolean(focusReadiness && focusReadiness.issues.some((issue) => issue.slot === "manager" || issue.slot === "host"));
       const isActive = Boolean(viewWorkflow && catalog && viewWorkflow.id === catalog.activeWorkflowId);
       const hasCustom = workflows.some((workflow) => !workflow.builtin);
       const showReset = Boolean(catalog && (hasCustom || catalog.activeWorkflowId !== catalog.defaultWorkflowId));
-      const activeAgentIds = activeWorkflow ? wfUsedAgentIds(activeWorkflow) : [];
+      const activeAgentIds = activeWorkflow ? wfUsedAgentIds(activeWorkflow, agentsById) : [];
 
       async function loadCatalog(initial) {
         const requestId = ++catalogSeqRef.current;
@@ -7455,7 +7533,7 @@ window.__ModuleLoader__.load({
           showNotice(
             "ok",
             wfFormat(tx("workflow.effortUpdated"), {
-              model: agent ? agent.name : roleId,
+              model: agent ? wfAgentName(agent, english) : roleId,
               effort: wfEffortLabel(effort, tx)
             })
           );
@@ -7509,15 +7587,60 @@ window.__ModuleLoader__.load({
 
       function chooseSlot(slotId, rawValue) {
         const value = rawValue === "" ? null : rawValue;
-        setDraft((previous) => {
-          if (!previous) return previous;
-          const next = { ...previous, [slotId]: value };
-          if (slotId === "manager" && previous.requirements === previous.manager) next.requirements = value;
-          return next;
-        });
+        const previous = draft;
+        if (!previous) return;
+        const next = { ...previous, [slotId]: value };
+        const clearedSlots = [];
+        let copyCleared = false;
+        if (slotId === "manager" && value !== previous.manager) {
+          const managerIsCli = Boolean(agentsById[value] && agentsById[value].kind === "cli");
+          // A copied preset's tagline/description describes the old lead's
+          // duties. Injecting it into the new manager prompt would contradict
+          // the actual slots, so clear it and let the user rewrite the copy.
+          if (previous.tagline || previous.description) {
+            next.tagline = "";
+            next.description = "";
+            copyCleared = true;
+          }
+          if (previous.requirements === previous.manager) {
+            if (managerIsCli) {
+              next.requirements = null;
+              clearedSlots.push(tx("workflow.stageRequirements"));
+            } else {
+              next.requirements = value;
+            }
+          } else if (previous.requirements === "self" && managerIsCli) {
+            next.requirements = null;
+            clearedSlots.push(tx("workflow.stageRequirements"));
+          }
+          if (managerIsCli) {
+            for (const [workerSlot, labelKey] of [
+              ["backend", "workflow.laneBackend"],
+              ["frontend", "workflow.laneFrontend"],
+              ["reviewer", "workflow.stageReview"],
+              ["video", "workflow.stageVideo"],
+            ]) {
+              if (next[workerSlot] === "self") {
+                next[workerSlot] = null;
+                clearedSlots.push(tx(labelKey));
+              }
+            }
+          }
+        }
+        setDraft(next);
         setDirty(true);
         setOpenPicker(null);
         setPreviewError(null);
+        if (copyCleared || clearedSlots.length) {
+          const parts = [];
+          if (copyCleared) parts.push(tx("workflow.copyClearedNotice"));
+          if (clearedSlots.length) {
+            parts.push(wfFormat(tx("workflow.selfClearedNotice"), {
+              slots: clearedSlots.join(english ? ", " : "、")
+            }));
+          }
+          showNotice("warn", parts.join(" "));
+        }
       }
 
       function beginCopy() {
@@ -7944,7 +8067,7 @@ window.__ModuleLoader__.load({
         const workflowName = wfDisplayName(workflow, english);
         const workflowTagline = wfDisplayTagline(workflow, english);
         const cardReadiness = wfLocalReadiness(workflow, agentsById);
-        const usedIds = wfUsedAgentIds(workflow);
+        const usedIds = wfUsedAgentIds(workflow, agentsById);
         const isSelected = workflow.id === selectedId;
         const isDefault = workflow.id === catalog.defaultWorkflowId;
         const isCurrent = workflow.id === catalog.activeWorkflowId;
@@ -8088,7 +8211,8 @@ window.__ModuleLoader__.load({
               key: "save-apply",
               type: "button",
               className: "wf-btn wf-btn-primary",
-              disabled: Boolean(busy),
+              disabled: Boolean(busy) || leadNotReady,
+              title: leadNotReady ? tx("workflow.readinessWarning") : undefined,
               onClick: () => void saveDraftAction({ activate: true, startAfter: false })
             },
             busy === "saveApply" ? h("span", { className: "wf-spinner wf-spinner-small", "aria-hidden": true }) : h(Icon, { d: ICONS.check, size: 14 }),
@@ -8124,7 +8248,8 @@ window.__ModuleLoader__.load({
               key: "start",
               type: "button",
               className: "wf-btn wf-btn-primary",
-              disabled: Boolean(busy),
+              disabled: Boolean(busy) || leadNotReady,
+              title: leadNotReady ? tx("workflow.readinessWarning") : undefined,
               onClick: () => void applyAndStart()
             },
             busy === "start" ? h("span", { className: "wf-spinner wf-spinner-small", "aria-hidden": true }) : h(Icon, { d: ICONS.play, size: 14 }),
@@ -8136,7 +8261,8 @@ window.__ModuleLoader__.load({
               key: "apply",
               type: "button",
               className: "wf-btn",
-              disabled: Boolean(busy) || isActive,
+              disabled: Boolean(busy) || isActive || leadNotReady,
+              title: leadNotReady ? tx("workflow.readinessWarning") : undefined,
               onClick: () => void applySelectedOnly()
             },
             h(Icon, { d: isActive ? ICONS.check : ICONS.arrowRight, size: 14 }),
@@ -8207,7 +8333,24 @@ window.__ModuleLoader__.load({
         const backendEnabled = Boolean(workflow.backend);
         const frontendEnabled = Boolean(workflow.frontend);
         const buildOff = !backendEnabled && !frontendEnabled;
-        const phaseControl = editing
+        const oneBuildLane = backendEnabled !== frontendEnabled;
+        const bothBuildLanes = backendEnabled && frontendEnabled;
+        const buildTitleKey = buildOff
+          ? "workflow.stageBuildOff"
+          : oneBuildLane
+            ? "workflow.stageBuildSolo"
+            : parallel ? "workflow.stageBuild" : "workflow.stageBuildSeq";
+        const buildDescKey = buildOff
+          ? "workflow.stageDescBuildOff"
+          : oneBuildLane
+            ? "workflow.stageDescBuildSolo"
+            : parallel ? "workflow.stageDescBuild" : "workflow.stageDescBuildSeq";
+        const managerAgent = agentsById[workflow.manager] || null;
+        const managerIsCli = Boolean(managerAgent && managerAgent.kind === "cli");
+        const hostAgent = managerIsCli ? wfExecutionHost(workflow, agentsById) : null;
+        // Parallel / sequential only makes sense when both lanes are enabled;
+        // with zero or one lane the control would be a no-op.
+        const phaseControl = !bothBuildLanes ? null : editing
           ? h(
               "div",
               { className: "wf-parallel-control" },
@@ -8261,16 +8404,27 @@ window.__ModuleLoader__.load({
             {
               step: "02",
               title: tx("workflow.stagePlanning"),
-              description: tx("workflow.stageDescPlanning")
+              description: managerIsCli ? tx("workflow.stageDescPlanningCli") : tx("workflow.stageDescPlanning")
             },
-            renderRoleControl("manager")
+            renderRoleControl("manager"),
+            managerIsCli
+              ? h(
+                  "div",
+                  { className: "wf-flow-note" },
+                  h(Icon, { d: ICONS.arrowRight, size: 13 }),
+                  h("span", null, wfFormat(tx("workflow.cliLeadNote"), {
+                    lead: managerAgent ? wfAgentName(managerAgent, english) : workflow.manager,
+                    host: hostAgent ? wfAgentName(hostAgent, english) : tx("workflow.executionHostMissing")
+                  }))
+                )
+              : null
           ),
           h(
             WfPhase,
             {
               step: "03",
-              title: tx(parallel ? "workflow.stageBuild" : "workflow.stageBuildSeq"),
-              description: tx(parallel ? "workflow.stageDescBuild" : "workflow.stageDescBuildSeq"),
+              title: tx(buildTitleKey),
+              description: tx(buildDescKey),
               control: phaseControl,
               off: buildOff
             },
@@ -8310,6 +8464,8 @@ window.__ModuleLoader__.load({
       function renderPromptPanel() {
         const prompts = preview && preview.prompts ? preview.prompts : null;
         const hasRequirements = Boolean(prompts && prompts.requirements);
+        const promptManager = focusWorkflow ? agentsById[focusWorkflow.manager] : null;
+        const leadTabLabel = tx(promptManager && promptManager.kind === "cli" ? "workflow.promptHostTab" : "workflow.promptLeadTab");
         const effectiveTab = promptTab === "requirements" && !hasRequirements ? "manager" : promptTab;
         const activeText = prompts
           ? effectiveTab === "requirements"
@@ -8340,7 +8496,7 @@ window.__ModuleLoader__.load({
                   className: "wf-prompt-tab" + (effectiveTab === "manager" ? " is-active" : ""),
                   onClick: () => setPromptTab("manager")
                 },
-                tx("workflow.promptLeadTab")
+                leadTabLabel
               )
             )
           : null;
@@ -8392,7 +8548,7 @@ window.__ModuleLoader__.load({
                                 {
                                   className: "wf-prompt-pre",
                                   tabIndex: 0,
-                                  "aria-label": effectiveTab === "requirements" ? tx("workflow.promptRequirementsTab") : tx("workflow.promptLeadTab")
+                                  "aria-label": effectiveTab === "requirements" ? tx("workflow.promptRequirementsTab") : leadTabLabel
                                 },
                                 activeText
                               )
@@ -8406,7 +8562,7 @@ window.__ModuleLoader__.load({
 
       function renderEffortPanel() {
         if (!effortRoles.length) return null;
-        const used = new Set(wfUsedAgentIds(focusWorkflow));
+        const used = new Set(wfUsedAgentIds(focusWorkflow, agentsById));
         const disabled = Boolean(busy) || Boolean(effortBusy);
         return h(
           "section",
@@ -8463,7 +8619,7 @@ window.__ModuleLoader__.load({
                   h(
                     "div",
                     { className: "wf-effort-name-line" },
-                    h("span", { className: "wf-effort-name" }, agent.name),
+                    h("span", { className: "wf-effort-name" }, wfAgentName(agent, english)),
                     h(
                       "span",
                       { className: "wf-kind-tag " + (agent.kind === "dsh" ? "is-dsh" : "is-cli") },
@@ -8485,7 +8641,7 @@ window.__ModuleLoader__.load({
                       "data-role": meta.id,
                       value: current,
                       disabled: disabled || !options.length,
-                      "aria-label": wfFormat(tx("workflow.effortAria"), { model: agent.name }),
+                      "aria-label": wfFormat(tx("workflow.effortAria"), { model: wfAgentName(agent, english) }),
                       onChange: (event) => void changeEffort(meta.id, event.target.value)
                     },
                     options.map((option) =>
@@ -8636,9 +8792,11 @@ window.__ModuleLoader__.load({
                       h("strong", null, tx("workflow.readinessWarning")),
                       readiness.issues.map((issue) => {
                         const slot = slotsById[issue.slot];
-                        const slotName = slot ? (english ? slot.labelEn || slot.label : slot.label) : issue.slot;
+                        const slotName = issue.slot === "host"
+                          ? (english ? "Execution host" : "执行主持")
+                          : slot ? (english ? slot.labelEn || slot.label : slot.label) : issue.slot;
                         const agent = agentsById[issue.agentId];
-                        const agentName = agent ? agent.name : issue.agentId;
+                        const agentName = agent ? wfAgentName(agent, english) : issue.agentId;
                         return h(
                           "span",
                           { className: "wf-warning-line", key: issue.slot + ":" + issue.agentId },
@@ -8849,11 +9007,17 @@ window.__ModuleLoader__.load({
         setOpen(true);
       }
 
+      function buildStageKey() {
+        const flow = status ? status.workflow : null;
+        if (flow && Boolean(flow.backend) !== Boolean(flow.frontend)) return "workflow.stageBuildSolo";
+        return flow && flow.parallel === false ? "workflow.stageBuildSeq" : "workflow.stageBuild";
+      }
+
       function stepTitle(step) {
         switch (step) {
           case "requirements": return tx("workflow.stageRequirements");
           case "plan": return tx("workflow.stagePlanning");
-          case "build": return tx(status && status.workflow && status.workflow.parallel === false ? "workflow.stageBuildSeq" : "workflow.stageBuild");
+          case "build": return tx(buildStageKey());
           case "review": return tx("workflow.stageReview");
           case "video": return tx("workflow.stageVideo");
           case "deliver": return tx("pulse.stepDeliver");
@@ -8864,11 +9028,17 @@ window.__ModuleLoader__.load({
       function stepDescription(step) {
         switch (step) {
           case "requirements": return tx("workflow.stageDescRequirements");
-          case "plan": return tx("workflow.stageDescPlanning");
-          case "build": return tx(status && status.workflow && status.workflow.parallel === false ? "workflow.stageDescBuildSeq" : "workflow.stageDescBuild");
+          case "plan": return tx(leadIsCli ? "workflow.stageDescPlanningCli" : "workflow.stageDescPlanning");
+          case "build": return tx(
+            buildStageKey() === "workflow.stageBuildSolo"
+              ? "workflow.stageDescBuildSolo"
+              : buildStageKey() === "workflow.stageBuildSeq"
+                ? "workflow.stageDescBuildSeq"
+                : "workflow.stageDescBuild"
+          );
           case "review": return tx("workflow.stageDescReview");
           case "video": return tx("workflow.stageDescVideo");
-          case "deliver": return tx("pulse.descDeliver");
+          case "deliver": return tx(leadIsCli ? "pulse.descDeliverHost" : "pulse.descDeliver");
           default: return "";
         }
       }
@@ -8878,6 +9048,9 @@ window.__ModuleLoader__.load({
         for (const agent of status.agents) agentsById[agent.id] = agent;
       }
       const workflow = status ? status.workflow : null;
+      const leadIsCli = Boolean(
+        workflow && agentsById[workflow.manager] && agentsById[workflow.manager].kind === "cli"
+      );
 
       function stepActors(step) {
         if (!workflow) return [];
@@ -8887,11 +9060,16 @@ window.__ModuleLoader__.load({
           const resolved = id === "self" ? manager : id;
           return resolved ? (agentsById[resolved] || null) : null;
         };
+        const managerAgent = fromId(manager);
+        const cliLead = Boolean(managerAgent && managerAgent.kind === "cli");
+        // Planning belongs to MiniMax, but final acceptance is performed by the
+        // DSH-native execution host that owns the root Session.
+        const deliveryAgent = cliLead ? wfExecutionHost(workflow, agentsById) : managerAgent;
         let ids = [];
         switch (step) {
           case "requirements": ids = [fromId(workflow.requirements)]; break;
-          case "plan":
-          case "deliver": ids = [fromId(manager)]; break;
+          case "plan": ids = [managerAgent]; break;
+          case "deliver": ids = [deliveryAgent]; break;
           case "build": ids = [fromId(workflow.backend), fromId(workflow.frontend)]; break;
           case "review": ids = [fromId(workflow.reviewer)]; break;
           case "video": ids = [fromId(workflow.video)]; break;
@@ -8918,11 +9096,11 @@ window.__ModuleLoader__.load({
             const src = ASSETS[agent.family + ".avatar"];
             return h(
               "span",
-              { key: agent.id, className: "chllm-pulse-person", title: agent.name || agent.id },
+              { key: agent.id, className: "chllm-pulse-person", title: wfAgentName(agent, english) || agent.id },
               src
                 ? h("img", { className: "chllm-pulse-person-avatar", src, alt: "", "aria-hidden": true })
                 : null,
-              h("span", { className: "chllm-pulse-person-name" }, agent.name || agent.id)
+              h("span", { className: "chllm-pulse-person-name" }, english ? (agent.nameEn || agent.name || agent.id) : (agent.name || agent.id))
             );
           })
         );
@@ -8978,7 +9156,7 @@ window.__ModuleLoader__.load({
             : stepRunning
               ? tx("pulse.running")
               : leadWorking
-                ? tx("pulse.leadWorking")
+                ? tx(leadIsCli ? "pulse.leadWorkingHost" : "pulse.leadWorking")
                 : tx("pulse.waiting");
         return h(
           "section",

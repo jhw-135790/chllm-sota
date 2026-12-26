@@ -1,6 +1,6 @@
 {
   "meta": {
     "title": "Multi-model collaboration",
-    "description": "By default, DeepSeek V4.1 Flash clarifies requirements, Kimi K3.1 Pro plans and leads, DeepSeek and MiniMax M4 build backend and frontend in parallel, and Kimi K3.2 Flash reviews directly back to the lead. A Workflow studio lets you compose your own team, with live model-route, CLI, and local client checks."
+    "description": "Four built-in workflows: Standard collaboration (DeepSeek clarifies, Kimi plans and leads, DeepSeek backend + MiniMax frontend in parallel, DeepSeek reviews), DeepSeek-led, Video production (discuss the content with DeepSeek, then let MiniMax produce it), and MiniMax-led (MiniMax plans, DeepSeek generates). A Workflow studio lets you compose your own team, with live model-route, CLI, and local client checks."
   }
 }

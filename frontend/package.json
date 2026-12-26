@@ -1,8 +1,8 @@
 {
   "name": "@local/chllm-sota",
-  "version": "0.7.0",
+  "version": "0.8.0",
   "private": true,
-  "description": "DSH 多模型协作插件：默认由 DeepSeek V4.1 Flash 先澄清需求，Kimi K3.1 Pro 总指挥，DeepSeek 做后端、MiniMax 做前端并轨推进，Kimi K3.2 Flash 审核回总指挥；支持“工作流选择”自由编排 AI 团队、环境与 CLI 诊断、模型别名匹配，并记录模型调用状态、token、时长与委派提示词",
+  "description": "DSH 多模型协作插件：四套内置工作流——标准协作（DeepSeek 需求澄清、Kimi 规划、DeepSeek 后端 + MiniMax 前端、DeepSeek 审查）、DeepSeek 主理、视频生成（DeepSeek 讨论内容、MiniMax 制作）与 MiniMax 主导（MiniMax 规划、DeepSeek 生成）；支持“工作流选择”自由编排 AI 团队、环境与 CLI 诊断、模型别名匹配，并记录模型调用状态、token、时长与委派提示词",
   "type": "module",
   "exports": {
     ".": "./index.js",

@@ -1,42 +1,46 @@
 # 多模型协作插件 `@local/chllm-sota`
 
-这是可直接安装的 DSH 完整插件（0.7.0）。`index.js` 是 Host 后端，`client.js` 是模型娘介绍页、工作流编排工作台、输入框里的协作进度小窗与「协作记录（测试版）」页，`cordis.patch.yml` 声明插件行。
+这是可直接安装的 DSH 完整插件（0.8.0）。`index.js` 是 Host 后端，`client.js` 是模型娘介绍页、工作流编排工作台、输入框里的协作进度小窗与「协作记录（测试版）」页，`cordis.patch.yml` 声明插件行。
 
 > 0.6.0：协作记录支持单条删除与清空历史（运行中保护、二次确认、重写账本并重算汇总）；输入框「多模态协作」图标改为与原生控件一致的单色线性图标（不改胶囊样式）；初始化弹窗可一键把 Kimi Code CLI / MiniMax Code CLI 安装到插件托管目录并自动接入查找路径，不改系统 PATH。
 >
 > 0.6.1：修复 Kimi reviewer 默认模型别名（`kimi-code/k3.2-flash`）；CLI 就绪判定区分“已安装”与“已登录 / 已配置模型”，Kimi 未登录时明确显示待登录；Kimi reviewer 的思考强度通过 `KIMI_MODEL_THINKING_EFFORT` 透传；工作流选择页新增「模型思考强度」面板，可按角色调档、持久保存并恢复默认。
 >
 > 0.7.0：修复 CLI 超时造成的强制中断与委派残留——默认 CLI 时限从 30 分钟提高到 60 分钟，MiniMax 在硬截止前 30 秒通过 `--timeout` 自行停止并收尾 Runtime 租约；硬超时/取消/插件停用会优先向 Windows CLI 发送 Ctrl+C 让其收尾，再回退回收进程树，同时记录 worker PID 并清理失效 Runtime 租约；输入框「多模态协作」小窗新增**会话级协作开关**（插件保持开启也可以当前会话不协作）与**快捷工作流选择**（小窗内直接切换当前会话并设为新会话默认）。
+>
+> 0.8.0：内置工作流精简为四个——**标准协作**（按图一：Kimi K3.1 Pro 规划、DeepSeek V4.1 Flash 后端 + MiniMax M4 前端并行、DeepSeek V4.1 Flash 独立审查，保留 DeepSeek 需求澄清）、**DeepSeek 主理**、**视频生成**（与 DeepSeek 讨论视频内容，交给 MiniMax 具体制作）、**MiniMax 主导**（MiniMax 规划，DeepSeek 生成）。工作流页支持把总指挥改为 CLI Agent（由 DSH 执行主持驱动会话）；同一 id 的工作流修订后，在小窗再次选择会替换旧会话快照。
 
 ## 默认工作流：标准协作
 
-开启插件后，新的普通 DSH 会话默认先进入 **标准协作**：
+开启插件后，新的普通 DSH 会话默认先进入 **标准协作**（按图一调整：总指挥 Kimi K3.1 Pro，后端 DeepSeek V4.1 Flash，前端 MiniMax M4，独立审查改为 DeepSeek V4.1 Flash）：
 
 1. **需求澄清**：先由 **DeepSeek V4.1 Flash**（DSH 模型路由）与用户讨论、确认需求。页面上的“初始化”与本工作流无关，环境检测本身不读取 API Key；缺失 CLI 时可显式点“一键配齐 CLI”。需求阶段只提供 `confirm_requirements` 交接工具；`team_delegate` 在此时调用会被拒绝。
 2. **规划与管理**：用户确认后，DeepSeek 提交需求确认单；同一个会话自动切到 **Kimi K3.1 Pro** 总指挥，并立刻进入规划阶段。确认单随交接结果留在对话中，K3.1 Pro 不重复询问已确认内容。
 3. **并行实施**：K3.1 Pro 在同一轮里用 `team_delegate` 同时派发 `executor` 后端（**DeepSeek V4.1 Flash**，DSH 原生子会话）与 `designer` 前端（**MiniMax M4**，MiniMax Code CLI），前后端一起开工。
-4. **独立审查**：`reviewer`（**Kimi K3.2 Flash**，Kimi Code CLI）审核实现、测试证据与风险。审核意见只会直接回到 K3.1 Pro；由总指挥分类、派给对应执行者修复并复审，直到关键问题关闭再交付。
+4. **独立审查**：`reviewer` 槽位的 **DeepSeek V4.1 Flash**（DSH 原生子会话；角色键仍是 `reviewer`）审核实现、测试证据与风险。审核意见只会直接回到 K3.1 Pro；由总指挥分类、派给对应执行者修复并复审，直到关键问题关闭再交付。
 5. **验收交付**：K3.1 Pro 汇总产物、验证情况与未解决风险。
 
-视频生成不在默认链路中；“全栈影像”预设和自定义工作流可以启用它。已经开始的会话保留各自启动时的工作流；切换默认工作流会重新绑定尚未收到用户消息的空白会话，新会话使用新选择。输入框小窗的快捷选择是例外：它会立即切换当前会话并同时设为新会话默认，已开始的会话由新总指挥直接接管，不再重复需求确认。
+标准协作不再使用 Kimi K3.2 Flash 审核（Kimi CLI 仅留给自定义工作流）；「视频生成」内置工作流专门走 DeepSeek 讨论 → MiniMax 制作。已经开始的会话保留各自启动时的工作流；切换默认工作流会重新绑定尚未收到用户消息的空白会话，新会话使用新选择。输入框小窗的快捷选择是例外：它会立即切换当前会话并同时设为新会话默认，已开始的会话由新总指挥（或执行主持）直接接管，不再重复需求确认；若同一 id 的工作流结构已修订（如新版标准协作），小窗再次选择会替换旧快照。
 
 ## 工作流选择页
 
 左侧导航新增“工作流选择”，对应 `GET/POST /plugins/chllm-sota/workflows`。页面会读取 Host 实时状态并显示 Agent、DSH 模型路由、CLI 的可用性。内置预设：
 
-- **标准协作**（默认）：DeepSeek 需求 → K3.1 Pro 规划 → DeepSeek 后端 + MiniMax 前端并行 → K3.2 审核。
+- **标准协作**（默认）：DeepSeek 需求 → K3.1 Pro 规划 → DeepSeek 后端 + MiniMax 前端并行 → **DeepSeek 独立审查**。
 - **DeepSeek 主理**：DeepSeek 先确认需求，再兼任总指挥与后端；MiniMax M4 做前端；无独立审核与视频。
-- **快速双线**：保留需求澄清与前后端并行，关闭独立审核与视频。
-- **全栈影像**：标准协作加 MiniMax 视频生成。
-- **直接开工**：跳过独立需求澄清，K3.1 Pro 直接规划，前后端并行，K3.2 审核。
-- **Kimi 设计互换**：K3.1 Pro 既当总指挥，也作为 DSH 原生前端 worker；DeepSeek 做后端。
+- **视频生成**：先由 DeepSeek 与用户讨论并确认视频内容、制作要求和验收标准，再派发 `role="video"` 交给 MiniMax M4 · 视频通过 MiniMax Code CLI 具体制作与产出；无独立前后端/审查。
+- **MiniMax 主导**：MiniMax M4 通过 CLI 担任规划主导（`manager=designer`），DSH 原生 DeepSeek 作为执行主持驱动会话，接收规划后把生成交给 `executor` DeepSeek worker；跳过独立需求澄清。
 
 还可以从预设复制编辑，或从零编排自定义工作流：
 
-- 总指挥、需求澄清、后端、前端、独立审查、视频生成六类角色都可改派；总指挥与需求澄清只能选 DSH 原生 Agent，worker 可在当前五个 Agent 中任选，或设为“总指挥兼任”/“未启用”。
+- 总指挥、需求澄清、后端、前端、独立审查、视频生成六类角色都可改派；总指挥可选 DSH 原生 Agent（Kimi / DeepSeek）或 CLI Agent（Kimi K3.2 / MiniMax 前端 / MiniMax 视频）；需求澄清仍只能选 DSH 原生 Agent。worker 可在当前五个 Agent 中任选，或设为“总指挥兼任”/“未启用”。
+- **CLI 担任总指挥（0.8.0）**：选了 CLI 总指挥后，页面会自动清空不再合法的“总指挥兼任”槽位（需求澄清、后端、前端、审查、视频），并显示说明“MiniMax 主导规划，DeepSeek 作为执行主持按规划委派生成并验收”。根会话由该工作流中已分配的 DSH 原生角色（`backend` / `reviewer` 等，缺省为 DeepSeek）驱动；若执行主持不可用，工作流卡/预览会提示未就绪，小窗切换也会返回 `workflow-not-ready`。提示词要求执行主持先派发 `role="manager"` 获取规划，再交给对应 worker 生成；调度提示词预览的页签标为「执行主持阶段」。
+- **更换总指挥的编辑保护**：任何 manager 变更都会清空从旧预设复制的 tagline / description（它们通常写着旧总指挥的职责），并在页面提示“旧简介与团队说明已清空，请按新分工改写名称与说明”；被清空的 `self` 槽位会逐项列在警告提示里，不会静默丢失。这样旧的“DeepSeek 确认需求/兼任后端”不会再进入新的 CLI 主导提示词。
+- **单线与无实现阶段**：只有后端或只有前端时，阶段标题用「生成与实施」，隐藏无效的前后端并行开关；两条 lane 都未启用时显示「未安排实现阶段」与说明，不再误写成“分步实施 / 前后端按依赖顺序”。CLI 主导时阶段说明与角色副标题改用规划主导语义，执行主持（DeepSeek）负责验收交付；小窗“验收交付 / 下一步”和“执行主持处理中”也按执行主持显示。
+- 总指挥为 CLI 时，`self`（总指挥兼任）不再允许用于任何槽位；服务端校验返回明确错误，UI 也不再提供该选项。
 - 前后端同时开工可以开关；需求澄清可以关闭；独立审查和视频可以自由启用或关闭。
 - 可填写自定义调度指令，实时查看“调度提示词”预览；缺少 CLI 或模型路由时会给出明确的未就绪警告。
-- **模型思考强度（0.6.1）**：流程下方新增面板，可按角色调整 `low` / `high` / `max`（DeepSeek 另有 `medium`，MiniMax M4 另有 `medium` / `xhigh`）；修改立即保存并用于后续调用，角色卡同步显示当前档位；有自定义时可点「恢复默认强度」。总指挥 / 执行者走 DSH 原生 `reasoningEffort`，审核经 `KIMI_MODEL_THINKING_EFFORT` 传给 Kimi CLI，前端 / 视频经 `mcode --effort` 传入。
+- **模型思考强度（0.6.1，0.8.0 扩展）**：流程下方新增面板，可按角色调整 `low` / `high` / `max`（DeepSeek 另有 `medium`，MiniMax M4 另有 `medium` / `xhigh`）；修改立即保存并用于后续调用，角色卡同步显示当前档位；有自定义时可点「恢复默认强度」。总指挥 / 执行主持 / 执行者走 DSH 原生 `reasoningEffort`，Kimi CLI 审核经 `KIMI_MODEL_THINKING_EFFORT` 传给 Kimi CLI，前端 / 视频 / CLI 主导规划经 `mcode --effort` 传入（调 designer 档位同时影响 MiniMax 前端与 MiniMax 主导规划，规划 provider 读取实时档位）。
 - 支持保存/仅保存/应用、编辑、删除、恢复默认；“应用并新建对话”会先应用工作流，再调用 DSH 的新会话入口。
 - 自定义工作流、当前选择与思考强度覆盖保存在 `$DSH_HOME/plugin-data/chllm-sota/workflows-<profile>.json`（可由 Host 的 `workflowStore` 选项覆盖；文件只含工作流、阶段状态与 `effortOverrides`，不含对话或任何密钥）。
 
@@ -50,7 +54,8 @@ DSH 输入框左下工具行（权限控制 / 可选计划控件之后）新增�
 
 - **协作开关（0.7.0）**：小窗顶部是 `role="switch"` 的「协作」开关。关闭后本会话立即恢复用户原来的模型（若仍由插件托管），移除总指挥提示词、`team_delegate` 与 `confirm_requirements`；插件本身和默认工作流仍保持开启，但当前会话按普通对话继续，下一条用户消息也不会自动接回。关闭状态写入会话快照（`collaboration: false`），刷新 / 重载插件后仍保持；再开启会续接之前保存的阶段与需求确认单摘要。正在运行的步骤不会被打断，开关从下一步生效。入口胶囊和弹窗标题会同步显示「已开启 / 未开启」并使用中性色。
 - **快捷工作流（0.7.0）**：小窗内新增工作流下拉框（内置与自定义分组；未就绪的工作流带「未就绪」标记），无需先跳到完整工作流页。选择后会立即切换当前会话，并同时作为新会话默认：空白会话按所选工作流从需求澄清（若启用）或规划开始；已开始会话切到新总指挥后直接进入规划/管理，不再次要求需求确认；原用户模型仍作为关闭协作时的恢复目标。关闭协作时也可以先预选，开启后生效。保存中的开关和下拉会互斥禁用，避免重复提交；失败时显示行内错误并保留原状态。
-- **现在处于**：第 N / M 步、阶段名、阶段说明与负责模型（带模型娘小头像）。在需求阶段显示 DeepSeek V4.1 Flash；规划阶段显示 Kimi K3.1 Pro；并行实施同时显示 DeepSeek 与 MiniMax M4；独立审查显示 Kimi K3.2 Flash；最后一步是验收交付（总指挥完成收尾后显示“已完成”）。
+- 切换提示统一为“已切换到「X」并设为新会话默认；当前会话从下一轮起按新工作流执行”（正在跑的工作不中断），不再同时出现“立即切换”和“下一步生效”的矛盾表述。
+- **现在处于**：第 N / M 步、阶段名、阶段说明与负责模型（带模型娘小头像）。标准协作的需求阶段显示 DeepSeek V4.1 Flash，规划阶段显示 Kimi K3.1 Pro，并行实施同时显示 DeepSeek 与 MiniMax M4，独立审查显示 DeepSeek V4.1 Flash；视频生成的计划阶段显示 DeepSeek、视频阶段显示 MiniMax M4 · 视频；MiniMax 主导的规划阶段显示 MiniMax M4，生成与实施阶段显示 DeepSeek V4.1 Flash；最后一步是验收交付（总指挥完成收尾后显示“已完成”）。
 - **下一步**：下一个启用阶段和负责模型；**接下来**：后续还启用的 2–3 个阶段一览。
 - 状态：只有当前阶段真正有对应负责者在跑时才显示“进行中”（`stepRunning`）；若只是总指挥的根级模型调用在跑（如阶段间的整理），显示“总指挥处理中”，不会把上一位 worker 误标为进行中；最后交付完成后显示“已完成”。未接入工作流的会话显示“当前会话尚未接入”，并提示下一条消息后接入；已关闭协作的会话显示「协作已关闭」说明，不显示进度卡；未知会话会展示当前默认工作流首步；接口失败可重试。
 - 数据会在弹窗打开时立刻读取，并在打开期间每 3 秒自动刷新；弹窗底部明确标注“按工作流与最近记录推断 · 3 秒刷新”。阶段判定：`phase=requirements` 是需求澄清；`phase=manager` 且还没有本会话的 `delegation` / `cli_call` 记录时为规划管理；之后按最新一条 worker 记录推断到并行实施 / 独立审查 / 视频。若 `nextStep=deliver` 且最后一批 worker 都已完成，之后又出现新的根级 `commander` `model_call`，推进到验收交付；该调用完成且没有 running 记录时 `completed=true`（显示“已完成”）。没有收尾信号时保留最后已到达的 worker 阶段，不臆测已验收。
@@ -119,19 +124,20 @@ DSH 输入框左下工具行（权限控制 / 可选计划控件之后）新增�
 - **硬截止 / 取消 / 停用先礼后兵**：Windows 下先运行 `scripts/console-signal.ps1`，仅当目标控制台的进程列表都属于该 CLI 进程树（不与宿主或无关进程共享）时发送 `CTRL_C_EVENT`；mcode 收到后输出 `cancelled`、收尾并退出，10 秒宽限后才回退 `taskkill /pid <pid> /t /f`。POSIX 使用独立进程组 `SIGTERM`，5 秒后 `SIGKILL`。`dispose()` 会等到子进程 `close` 才结束；插件 effect 清理会逐个 `dispose()` 当前活跃的 CLI 运行。
 - **可追踪的 worker 与租约**：`cli_call` 记录新增 `workerPid`、`timeoutMs`，超时/取消仍有诊断；MiniMax 启动前会快照 `runtime-owner-leases/*.owner`，结束后只删除本次新增且 owner PID 已死亡的租约（旧租约和活进程租约不动）。插件下次启动时还会检查上次被记为 `interrupted` 的 `cli_call`，仅在 PID 仍存活且命令行 / 创建时间与记录匹配时回收遗留 worker（防 PID 复用误杀）。真实 0.9.2 验证：45 秒上限的内置超时、12 秒硬超时（Ctrl+C 后取消）、abort 与 dispose（各约 7 秒时触发）四条路径均无新增 owner 租约、无 mcode 残留、renderer 数量不变；后两条的 `workerPid` 已写入记录，退出记录为 `cancelled`。
 - **小窗新能力**：会话级协作开关与快捷工作流选择，详见上文「输入框里的『多模态协作』小窗」与 [backend/README.md](../backend/README.md) 的 API 说明。用户原始模型基线 `baseline` 写入会话快照，协作保持开启时重载主机后再关闭也能恢复原模型；用户在协作关闭后或协作期间手动换成的新模型会更新为最新基线（不会被旧快照覆盖）。开启保存失败会回滚提示词 / 工具 / 模型，不会“接口报错但界面又跳回开启”。
-- **界面验证**：本地 Host + Edge 无头 E2E 覆盖初始开启状态、键盘 Enter 关闭、刷新后仍关闭、关闭时预选「直接开工」、重新开启、切换回「标准协作」、Escape 关闭，以及英文暗色布局；动作期间控件用 `aria-disabled` 而非 `disabled`，键盘焦点在开关和下拉上均保持，控制台异常为 0。
+- **界面验证（0.7.0）**：本地 Host + Edge 无头 E2E 覆盖初始开启状态、键盘 Enter 关闭、刷新后仍关闭、关闭时预选当时预设、重新开启、切换回「标准协作」、Escape 关闭，以及英文暗色布局；动作期间控件用 `aria-disabled` 而非 `disabled`，键盘焦点在开关和下拉上均保持，控制台异常为 0。
+- **界面验证（0.8.0）**：本地 Host + Edge 无头 E2E 覆盖四个内置卡片的名称/顺序/就绪、标准协作新版（DeepSeek 独立审查）、视频生成（DeepSeek 需求 → MiniMax 视频）、MiniMax 主导（MiniMax 规划 → DeepSeek 执行主持/生成）、提示词预览、应用并新建对话、复制编辑时把 manager 改为 MiniMax M4（自动清空 `self` 的 requirements/backend、预览无告警），以及小窗列出四个内置、切到 MiniMax 主导/视频生成后的阶段、负责人、下一步与重载持久；全程 0 console error、0 未捕获异常。截图位于 `%TEMP%\chllm-ui-test\v08-*.png`。
 
 ## 简介、作者的话与配图
 
-- 简介文案更新为新的默认流程：DeepSeek V4.1 Flash 需求澄清 → K3.1 Pro 规划管理 → DeepSeek 后端 / MiniMax M4 前端并行 → K3.2 独立审核；并提示可从「工作流选择」自由编排。
+- 简介文案更新为新的默认流程：DeepSeek V4.1 Flash 需求澄清 → K3.1 Pro 规划管理 → DeepSeek 后端 / MiniMax M4 前端并行 → DeepSeek V4.1 Flash 独立审查；并介绍「DeepSeek 主理」「视频生成」「MiniMax 主导」三个其他内置工作流与自由编排入口。
 - 简介头像排里的「工作流选择」不再使用未绑定的图片，而是用与侧栏一致的紫色节点图标圆形头像；Kimi / DeepSeek / MiniMax 三个角色头像保持不变。
 - 简介下方新增「作者的话」卡片：三段原文、`— 周末轩` 署名与 `作者：周末轩，Jhw` 作者行；卡片下方是原始红色海报配图（`assets/author-cover.jpg`，由 `photo/作者的话配图.jpg` 内联，4:3 原比例展示）。图片 alt 文本位于 `author.imageAlt`，中英文都可用。
 
 ## 其他已实现行为
 
 - 角色调用通道：
-  - 总指挥、需求澄清、DSH 原生 worker：走 DSH 模型路由；当前内置 Agent 池为 Kimi K3.1 Pro 与 DeepSeek V4.1 Flash。
-  - `reviewer`（Kimi K3.2 Flash）与 `designer`/`video`（MiniMax M4）：外部 CLI Agent，通过各自 CLI 的只读 stdin 任务书运行，使用它们自己的文件、终端等工具。
+  - 总指挥、需求澄清、DSH 原生 worker：走 DSH 模型路由；当前内置 Agent 池为 Kimi K3.1 Pro 与 DeepSeek V4.1 Flash。CLI Agent 也可以担任 `manager`：根会话由该工作流的 DSH 原生执行主持驱动（MiniMax 主导为 DeepSeek），CLI 通过独立 `role="manager"` provider 返回规划，再由执行主持派发 worker。
+  - `reviewer`（Kimi K3.2 Flash，仅当工作流把它指派给审查槽位时）与 `designer`/`video`（MiniMax M4）：外部 CLI Agent，通过各自 CLI 的只读 stdin 任务书运行，使用它们自己的文件、终端等工具。标准协作的独立审查已改用 DSH 原生 DeepSeek，不再调用 Kimi CLI。
   - 一个工作流的 worker 槽可以指派任意内置 Agent；被指派为 worker 的 Agent 沿用它的原生传输方式（DSH 子会话或 CLI）。
 - 子代理只收到总指挥的任务书；DSH 原生 worker 可通过 `send_message` 继续沟通，CLI worker 是一次性进程，返工时重新派发完整任务书。需要千问生图时由总指挥或 DSH worker 调用已安装 `dsh-image-gen` 的 `generate_image`、`generate_images`、`edit_image`，再把产物路径写进 CLI 任务书。
 - 页面“配置检测”读取 `GET /plugins/chllm-sota/status`，显示基础 Agent/模型路由、CLI 和生图/视频工具状态；角色页还会展开未就绪原因。“重新检测”即时刷新。
@@ -144,8 +150,8 @@ DSH 输入框左下工具行（权限控制 / 可选计划控件之后）新增�
 1. 在 DSH **设置 → 模型** 中配置 Kimi API（例如自定义 provider `kimi-coding` + 模型 `k3.1-pro`，或 `moonshotai-cn` + `kimi-k3.1-pro`）和现有 DeepSeek 执行者。模型 ID 的供应商前缀、分隔符与显示名差异会自动匹配；总指挥与需求澄清通过 DSH API 调用，不依赖本机 Kimi 客户端。
 2. 安装并登录官方 [Kimi Code CLI](https://www.kimi.ai/zh-hans/help/kimi-code/cli-getting-started)（命令 `kimi`）与 [MiniMax Code CLI](https://code.minimax.cn/docs/cli/quick-start)（命令 `mcode`）。推荐在「初始化」里点「一键配齐 CLI」，让插件自动安装到托管目录并接入查找路径（Windows；不改系统 PATH）；也可以按上面的官方命令手动安装。只安装桌面客户端不够。无论哪种方式，若 CLI 仍要求登录，请按官方提示在终端完成登录；之后点「重新检测」。
 3. 配好 `dsh-image-gen` 的千问凭据（继续使用现有配置）。在 DSH **Plugins → Add plugin** 选择本目录 `frontend/`，保持“多模型协作”开启。
-4. 打开“工作流选择”：保持默认的“标准协作”，或选择/编排自己的团队；点“应用并新建对话”或直接到 DSH 新建会话。
-5. 第一轮先用 DeepSeek 确认需求。需求明确后，DeepSeek 调 `confirm_requirements` 交棒给 K3.1 Pro；之后 K3.1 Pro 会按工作流规划、并行派发、审核与验收。
+4. 打开“工作流选择”：保持默认的“标准协作”，或选择「DeepSeek 主理」「视频生成」「MiniMax 主导」，也可编排自己的团队；点“应用并新建对话”或直接到 DSH 新建会话。
+5. 标准协作第一轮先用 DeepSeek 确认需求。需求明确后，DeepSeek 调 `confirm_requirements` 交棒给 K3.1 Pro；之后 K3.1 Pro 会按工作流规划、并行派发、由 DeepSeek 独立审查并验收。视频生成则先由 DeepSeek 聊清视频内容，确认后交给 MiniMax M4 · 视频具体制作；MiniMax 主导会由 DeepSeek 执行主持先派发 `role="manager"` 请 MiniMax 规划，再把生成交给 DeepSeek worker。
 
 角色路由默认从 DSH 模型目录与本机 PATH/常见 CLI 安装目录自动发现。需要自定义 CLI 模型或权限时，在插件行 `config.roles` 中设置 `cliModel` / `cliPermission` / `cliPromptMode` / `reasoningEffort` / `timeoutMs`（默认 60 分钟，MiniMax 会提前 30 秒自行收尾）；模型路由可用 `provider/model/reasoningEffort` 覆盖。当前 UI 的工作流编排只使用已有五个 Agent，不会凭空创建新的 provider 或 CLI 命令。
 
@@ -153,4 +159,4 @@ DSH 输入框左下工具行（权限控制 / 可选计划控件之后）新增�
 
 - 原始素材在 `photo/`，只读；`scripts/make-assets.ps1` 生成 `assets/`，`scripts/inline-assets.mjs` 将图片内联到 `client.js` 的 ASSETS 块。
 - Host 后端不依赖额外 npm 包，也不需要构建；通过本地目录 `link:` 安装后，DSH HMR 可热重载修改。
-- 后端逻辑测试位于 [backend/test/plugin.test.mjs](../backend/test/plugin.test.mjs)，技术路线和配置说明见 [backend/README.md](../backend/README.md)。当前 `node backend/test/plugin.test.mjs` 覆盖 53 项测试（含模型别名匹配、CLI 标准目录发现与登录 / 模型就绪判定、活动记录与输入框状态接口、账本删除 / 清空历史、CLI 安装任务进度与目标选择、思考强度 API / 持久化 / 会话同步 / reviewer env 透传、CLI 协作超时与进程回收、owner 租约清理、崩溃遗留 worker 校验回收，以及会话级协作开关 / 基线持久化 / 手动换模型 / 失败回滚与快捷工作流切换）。
+- 后端逻辑测试位于 [backend/test/plugin.test.mjs](../backend/test/plugin.test.mjs)，技术路线和配置说明见 [backend/README.md](../backend/README.md)。当前 `node backend/test/plugin.test.mjs` 覆盖 66 项测试（含四个内置工作流、新版标准协作的 DeepSeek 独立审查、视频生成与 MiniMax 主导的提示词/委派/阶段/调档，以及模型别名匹配、CLI 标准目录发现与登录 / 模型就绪判定、活动记录与输入框状态接口、账本删除 / 清空历史、CLI 安装任务进度与目标选择、思考强度 API / 持久化 / 会话同步 / reviewer env 透传、CLI 协作超时与进程回收、owner 租约清理、崩溃遗留 worker 校验回收、会话级协作开关 / 基线持久化 / 手动换模型 / 失败回滚、快捷工作流与同 id 修订快照替换、切换/普通聊天后的阶段历史隔离（含 lead 暂不可用期间）、旧空白快照迁移、apply/激活/删除/仅保存的就绪保护）。
